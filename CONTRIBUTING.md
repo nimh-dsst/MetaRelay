@@ -154,8 +154,8 @@ release with generated notes. The repo holds no PyPI token.
 
 4. Approve the `pypi` deployment when the workflow asks for it.
 
-The workflow fails before building if the tag doesn't match
-`project.version` in `pyproject.toml`. A version with `a`, `b`, `rc`, or `dev`
+The workflow fails before building if the tagged commit isn't on `main`, or
+if the tag doesn't match `project.version` in `pyproject.toml`. A version with `a`, `b`, `rc`, or `dev`
 in it becomes a GitHub prerelease.
 
 After the release, set the version on `main` to the next dev version, such
