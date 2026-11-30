@@ -6,10 +6,10 @@ back, and updates it. No account or network is needed: the local backend
 
 ## Install
 
-MetaRelay is not on PyPI yet. Install it from the repository:
+Install MetaRelay from PyPI:
 
 ```sh
-pip install "git+https://github.com/nimh-dsst/MetaRelay.git"
+pip install metarelay
 ```
 
 ## Register a schema

@@ -18,17 +18,17 @@ Backends:
 
 ## Install
 
-MetaRelay is not on PyPI yet. Install it from the repository:
+Install MetaRelay from PyPI:
 
 ```sh
-pip install "git+https://github.com/nimh-dsst/MetaRelay.git"
+pip install metarelay
 ```
 
 The base install carries only `pydantic` and `pydantic-settings`, and
 includes the local backend. Each other backend is an optional extra:
 
 ```sh
-pip install "metarelay[labarchives] @ git+https://github.com/nimh-dsst/MetaRelay.git"
+pip install "metarelay[labarchives]"
 ```
 
 | Extra | Adds |
