@@ -128,3 +128,35 @@ PR, and `-W` turns every warning into an error.
   scope when there is a natural one, for example `feat(local): ...`.
 - Describe what changed, why, and how to test it.
 - CI must pass before merge.
+
+## Releasing
+
+MetaRelay publishes to PyPI with
+[trusted publishing](https://docs.pypi.org/trusted-publishers/). Pushing a
+`v*` tag runs `.github/workflows/release.yml`, which builds the sdist and
+wheel, publishes them from the `pypi` environment, and creates a GitHub
+release with generated notes. The repo holds no PyPI token.
+
+1. Run the live checks for LabArchives and GitHub. See [Tests](#tests).
+2. Open a PR that sets the new version, then merge it once CI passes:
+
+   ```sh
+   uv version 0.2.0   # updates pyproject.toml and uv.lock
+   ```
+
+3. Tag the merge commit on `main` and push the tag:
+
+   ```sh
+   git switch main && git pull
+   git tag -a v0.2.0 -m "v0.2.0"
+   git push origin v0.2.0
+   ```
+
+4. Approve the `pypi` deployment when the workflow asks for it.
+
+The workflow fails before building if the tag doesn't match
+`project.version` in `pyproject.toml`. A version with `a`, `b`, `rc`, or `dev`
+in it becomes a GitHub prerelease.
+
+After the release, set the version on `main` to the next dev version, such
+as `0.3.0.dev0`, so local builds never claim a released version.
