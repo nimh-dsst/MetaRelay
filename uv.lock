@@ -1002,6 +1002,7 @@ all = [
     { name = "elabapi-python" },
     { name = "httpx" },
     { name = "labapi" },
+    { name = "ndx-ophys-devices" },
     { name = "pynwb" },
     { name = "pytest" },
 ]
@@ -1015,6 +1016,7 @@ labarchives = [
     { name = "labapi" },
 ]
 nwb = [
+    { name = "ndx-ophys-devices" },
     { name = "pynwb" },
 ]
 testing = [
@@ -1045,6 +1047,7 @@ requires-dist = [
     { name = "httpx", marker = "extra == 'github'", specifier = ">=0.28,<1" },
     { name = "labapi", marker = "extra == 'labarchives'", specifier = ">=1.2.0,<2" },
     { name = "metarelay", extras = ["labarchives", "elabftw", "github", "nwb", "testing"], marker = "extra == 'all'" },
+    { name = "ndx-ophys-devices", marker = "extra == 'nwb'", specifier = ">=0.3.1,<0.4" },
     { name = "pydantic", specifier = ">=2.11,<3" },
     { name = "pydantic-settings", specifier = ">=2.14,<3" },
     { name = "pynwb", marker = "extra == 'nwb'", specifier = ">=3.1,<4" },
@@ -1086,6 +1089,19 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/11/51/82c2dff56e171db778dc68bf8d7902fcc8ea1687b67f716baf1abb94cd6a/myst_parser-5.2.0.tar.gz", hash = "sha256:749cc02793f2be6b984b0b59b1fe33b6ed61d77644499b85db436d0d20117fa4", size = 92240, upload-time = "2026-11-10T19:52:29.176Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/71/6e/d6b49e7311da9b679ae0494bddb34fb2ffe3c6fe61b4f7cf58c06913a28d/myst_parser-5.2.0-py3-none-any.whl", hash = "sha256:517c91da81e6898c6aaa223c236f384e6f5cc5d14ab7df38b11164862c1b6e1a", size = 103281, upload-time = "2026-11-10T19:52:27.823Z" },
+]
+
+[[package]]
+name = "ndx-ophys-devices"
+version = "0.3.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "hdmf" },
+    { name = "pynwb" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/72/7c/32a962a126ac82d13736d9c990aee92464434e111788bae3505c3e499305/ndx_ophys_devices-0.3.1.tar.gz", hash = "sha256:4d76f3f78b50d7f79fe76c2f281ceb057eb708ca84f86b0576adca23716992b7", size = 27674, upload-time = "2025-09-19T15:16:52.803Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/58/21/974d8249b771198066a895288e70a820f374ea0ec75dc85e9c1462f351e8/ndx_ophys_devices-0.3.1-py2.py3-none-any.whl", hash = "sha256:1bf2756ae13f8bd8ad58d62c25f7edf1336aa37f0aeaf5312253178f3f944af0", size = 17891, upload-time = "2025-09-19T15:16:48.489Z" },
 ]
 
 [[package]]
