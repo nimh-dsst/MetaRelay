@@ -110,7 +110,8 @@ LabArchives lets two notebooks share a name, and two folders or two pages in
 the same place. It is common: LabArchives names new notebooks `My Notebook`.
 MetaRelay never renames anything in LabArchives. Instead, a name in a path
 can carry the LabArchives ID, written `<name> (<ID>)`: the notebook ID for a
-notebook, the tree ID for a folder or page.
+notebook, the tree ID for a folder or page. [ADR
+0004](adr/0004-labarchives-duplicate-names.md) records why.
 
 - `list_containers` lists a shared name as `<name> (<ID>)`, once per
   notebook, folder, or page, and warns with `DuplicateNameWarning`. Names

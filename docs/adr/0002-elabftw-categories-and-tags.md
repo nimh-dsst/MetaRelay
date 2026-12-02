@@ -50,7 +50,9 @@ picker. DSST said:
 - Names may now contain `|`. ADR 0001 rejected it only because tags turn it
   into a space.
 - Two categories with the same title are a `ConflictError`, as two
-  LabArchives notebooks with the same name are. Titles a path can't hold,
+  LabArchives notebooks with the same name were. LabArchives now tells them
+  apart by ID ([ADR 0004](0004-labarchives-duplicate-names.md)); eLabFTW
+  categories don't yet. Titles a path can't hold,
   like `11/12/2026`, are left out of `list_containers(ROOT)`.
 - Entries made before this change have no category and a path that starts
   one level higher. MetaRelay doesn't migrate them.
