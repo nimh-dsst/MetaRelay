@@ -1,0 +1,166 @@
+"""``SchemaDefinition``: everything about one schema, registered in one call.
+
+A schema module describes each of its schemas once::
+
+    IMPLANT = SchemaDefinition(
+        schema_id="fiber_photometry.implant",
+        models={1: ImplantV1, 2: Implant},
+        migrations={1: implant_v1_to_v2},
+        examples={1: [{...}], 2: [{...}]},
+        ndx=NdxTarget("ndx-fiber-photometry", "0.2.4"),
+        to_nwb="metarelay.schemas.fiber_photometry.nwb:add_implant",
+    )
+    SCHEMAS = (IMPLANT,)
+
+and ``register_definition`` registers every version and migration. MetaRelay's
+own modules and applications' modules use the same descriptor and call.
+"""
+
+from __future__ import annotations
+
+import importlib
+import importlib.util
+import re
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from types import MappingProxyType
+from typing import Any
+
+import pydantic
+
+from metarelay.core import registry as registry_module
+from metarelay.core.errors import ConfigurationError
+from metarelay.core.registry import SCHEMA_ID_PATTERN, Migration, SchemaRegistry
+
+__all__ = ["NWB_EXTRA_MESSAGE", "NdxTarget", "SchemaDefinition", "register_definition"]
+
+NWB_EXTRA_MESSAGE = "Install it with: pip install 'metarelay[nwb]'"
+
+_IMPORT_PATH = re.compile(r"^[A-Za-z_][\w.]*:[A-Za-z_]\w*$")
+
+
+@dataclass(frozen=True)
+class NdxTarget:
+    """The NWB extension a schema maps onto, such as ``ndx-fiber-photometry`` 0.2.4."""
+
+    extension: str
+    version: str
+
+
+@dataclass(frozen=True, eq=False)
+class SchemaDefinition:
+    """One schema: its versions, the migrations between them, and examples.
+
+    Checked when it is created; a mistake raises ``ConfigurationError``.
+    """
+
+    schema_id: str
+    models: Mapping[int, type[pydantic.BaseModel]]
+    """The payload model of every version. Versions are consecutive; the
+    highest is the current one. Keep old versions, so old records stay
+    readable."""
+    migrations: Mapping[int, Migration] = field(default_factory=dict)
+    """``{N: migrate}`` turns a version N payload into version N+1. One for
+    every version but the latest."""
+    examples: Mapping[int, Sequence[Mapping[str, Any]]] = field(default_factory=dict)
+    """Example payloads by version. The latest version needs at least one.
+    Examples of older versions are upgraded in the schema tests, so they test
+    the migrations too."""
+    ndx: NdxTarget | None = None
+    """The NWB extension the models map onto, if any."""
+    to_nwb: str | None = None
+    """Where the NWB builder is, as ``"package.module:function"``. The builder
+    is called as ``builder(payload, nwbfile)``, with the payload as an
+    instance of the latest model and a ``pynwb.NWBFile`` to add to. Its
+    module is imported only by ``load_to_nwb``, so ``pynwb`` is needed only
+    then."""
+
+    def __post_init__(self) -> None:
+        name = self.schema_id
+        if not SCHEMA_ID_PATTERN.fullmatch(name):
+            raise ConfigurationError(
+                f"Schema ID {name!r} must be lowercase dotted names, "
+                "for example 'fiber_photometry.implant'."
+            )
+        versions = sorted(self.models)
+        if not versions:
+            raise ConfigurationError(f"Schema {name} has no versions.")
+        if versions != list(range(versions[0], versions[-1] + 1)):
+            raise ConfigurationError(f"Schema {name} versions must be consecutive, not {versions}.")
+        needed = set(versions[:-1])
+        if set(self.migrations) != needed:
+            missing = sorted(needed - set(self.migrations))
+            extra = sorted(set(self.migrations) - needed)
+            raise ConfigurationError(
+                f"Schema {name} needs one migration from each version but the latest: "
+                f"missing from {missing}, unexpected from {extra}."
+            )
+        unknown = sorted(set(self.examples) - set(versions))
+        if unknown:
+            raise ConfigurationError(f"Schema {name} has examples for unknown versions {unknown}.")
+        if not self.examples.get(versions[-1]):
+            raise ConfigurationError(
+                f"Schema {name} needs at least one example of its latest version, v{versions[-1]}."
+            )
+        if self.to_nwb is not None and not _IMPORT_PATH.fullmatch(self.to_nwb):
+            raise ConfigurationError(
+                f"Schema {name} to_nwb must be 'package.module:function', not {self.to_nwb!r}."
+            )
+        # Read-only, so a definition can't change after it was checked.
+        object.__setattr__(self, "models", MappingProxyType(dict(self.models)))
+        object.__setattr__(self, "migrations", MappingProxyType(dict(self.migrations)))
+        object.__setattr__(
+            self,
+            "examples",
+            MappingProxyType({v: tuple(each) for v, each in self.examples.items()}),
+        )
+
+    @property
+    def latest_version(self) -> int:
+        """The current version: the one new records are written at."""
+        return max(self.models)
+
+    @property
+    def model(self) -> type[pydantic.BaseModel]:
+        """The payload model of the latest version."""
+        return self.models[self.latest_version]
+
+    def load_to_nwb(self) -> Callable[..., Any]:
+        """Import and return the NWB builder.
+
+        Raises ``ConfigurationError`` if the schema has none, or if
+        ``pynwb`` or an NWB extension it needs is not installed.
+        """
+        if self.to_nwb is None:
+            raise ConfigurationError(f"Schema {self.schema_id} has no to_nwb builder.")
+        if importlib.util.find_spec("pynwb") is None:
+            raise ConfigurationError(
+                f"Building NWB from {self.schema_id} needs pynwb. {NWB_EXTRA_MESSAGE}"
+            )
+        module_name, _, function = self.to_nwb.partition(":")
+        try:
+            module = importlib.import_module(module_name)
+        except ModuleNotFoundError as error:
+            raise ConfigurationError(
+                f"Building NWB from {self.schema_id} needs {error.name}, which is not "
+                f"installed. {NWB_EXTRA_MESSAGE}"
+            ) from None
+        builder = getattr(module, function, None)
+        if not callable(builder):
+            raise ConfigurationError(f"{self.to_nwb} is not a function.")
+        return builder
+
+
+def register_definition(
+    definition: SchemaDefinition, registry: SchemaRegistry | None = None
+) -> None:
+    """Register every version and migration of ``definition``.
+
+    Uses the default registry unless given another. Registering the same
+    definition twice is a no-op.
+    """
+    registry = registry_module.default_registry if registry is None else registry
+    for version, model in sorted(definition.models.items()):
+        registry.register(definition.schema_id, version, model)
+    for version, migrate in sorted(definition.migrations.items()):
+        registry.register_migration(definition.schema_id, version, migrate)

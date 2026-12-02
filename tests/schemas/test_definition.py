@@ -1,0 +1,129 @@
+"""SchemaDefinition: the checks it makes, registering it, and loading to_nwb lazily."""
+
+import subprocess
+import sys
+from datetime import UTC, datetime
+from typing import Any
+
+import pydantic
+import pytest
+
+from metarelay import ConfigurationError, Record, SchemaRegistry, register_definition
+from metarelay.schemas import SchemaDefinition
+from tests.schemas.sample_schema import LIGHT_SOURCE, LightSource, LightSourceV1
+
+
+class AppThing(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(extra="forbid")
+
+    name: str
+
+
+def define(**overrides: Any) -> SchemaDefinition:
+    fields: dict[str, Any] = {
+        "schema_id": "app.thing",
+        "models": {1: AppThing},
+        "examples": {1: [{"name": "x"}]},
+    }
+    return SchemaDefinition(**{**fields, **overrides})
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"schema_id": "App.Thing"}, "lowercase dotted names"),
+        ({"models": {}}, "has no versions"),
+        ({"models": {1: AppThing, 3: AppThing}}, "must be consecutive"),
+        ({"models": {1: AppThing, 2: AppThing}}, r"missing from \[1\]"),
+        ({"migrations": {1: dict}}, r"unexpected from \[1\]"),
+        ({"examples": {1: [{"name": "x"}], 2: [{}]}}, r"unknown versions \[2\]"),
+        ({"examples": {}}, "at least one example of its latest version, v1"),
+        ({"to_nwb": "module_without_function"}, "must be 'package.module:function'"),
+    ],
+    ids=[
+        "schema-id",
+        "no-versions",
+        "gap",
+        "missing-migration",
+        "extra-migration",
+        "examples-for-unknown-version",
+        "no-latest-example",
+        "to-nwb-path",
+    ],
+)
+def test_a_definition_that_does_not_hold_together_is_refused(overrides, message) -> None:
+    with pytest.raises(ConfigurationError, match=message):
+        define(**overrides)
+
+
+def test_definition_is_read_only_after_it_is_checked() -> None:
+    models = {1: AppThing}
+    definition = define(models=models)
+    models[2] = AppThing  # changing the caller's dict doesn't reach the definition
+    assert list(definition.models) == [1]
+    with pytest.raises(TypeError):
+        definition.models[2] = AppThing  # type: ignore[index]
+
+
+def test_latest_version_and_model() -> None:
+    assert (LIGHT_SOURCE.latest_version, LIGHT_SOURCE.model) == (2, LightSource)
+
+
+def test_register_definition_registers_every_version_and_migration() -> None:
+    registry = SchemaRegistry()
+    register_definition(LIGHT_SOURCE, registry)
+    register_definition(LIGHT_SOURCE, registry)  # again: a no-op
+    assert registry.get("sample.light_source", 1).model is LightSourceV1
+    assert registry.versions("sample.light_source") == [1, 2]
+    upgraded = registry.upgrade_payload("sample.light_source", 1, {"name": "L", "wavelength": 1})
+    assert upgraded == {"name": "L", "excitation_wavelength_nm": 1.0}
+
+
+def test_an_application_registers_its_definition_in_the_default_registry(
+    isolated_registry: SchemaRegistry,
+) -> None:
+    register_definition(define())
+    record = Record(schema_id="app.thing", schema_version=1, record_id="t1", payload={"name": "x"})
+    assert record.payload == {"name": "x"}
+    assert isolated_registry.latest_version("app.thing") == 1
+
+
+class TestToNwb:
+    def test_missing_pynwb_names_the_extra(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setitem(sys.modules, "pynwb", None)
+        with pytest.raises(ConfigurationError, match=r"needs pynwb\. .*metarelay\[nwb\]"):
+            LIGHT_SOURCE.load_to_nwb()
+
+    def test_a_missing_extension_names_the_extra(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr("importlib.util.find_spec", lambda name: object())
+        definition = define(to_nwb="ndx_not_installed_anywhere:build")
+        with pytest.raises(
+            ConfigurationError, match=r"needs ndx_not_installed_anywhere, .*metarelay\[nwb\]"
+        ):
+            definition.load_to_nwb()
+
+    def test_no_builder(self) -> None:
+        with pytest.raises(ConfigurationError, match="has no to_nwb builder"):
+            define().load_to_nwb()
+
+    def test_a_builder_that_is_not_a_function(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr("importlib.util.find_spec", lambda name: object())
+        with pytest.raises(ConfigurationError, match="is not a function"):
+            define(to_nwb="tests.schemas.sample_schema:SCHEMAS").load_to_nwb()
+
+    def test_the_builder_adds_to_an_nwb_file(self) -> None:
+        pynwb = pytest.importorskip("pynwb")
+        nwbfile = pynwb.NWBFile(
+            session_description="test",
+            identifier="test",
+            session_start_time=datetime(2026, 1, 1, tzinfo=UTC),
+        )
+        payload = LightSource.model_validate(LIGHT_SOURCE.examples[2][0])
+        LIGHT_SOURCE.load_to_nwb()(payload, nwbfile)
+        assert nwbfile.devices["LED 470"].description == "470.0 nm light source"
+
+
+def test_importing_metarelay_does_not_import_pynwb() -> None:
+    # A fresh interpreter: this one may have imported pynwb for another test.
+    code = "import sys, metarelay, metarelay.schemas; assert 'pynwb' not in sys.modules"
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=60)
