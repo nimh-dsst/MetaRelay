@@ -12,6 +12,7 @@ D7, ...) are in [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md).
 | Path | Holds |
 | --- | --- |
 | `src/metarelay/core/` | The backend-neutral public API: records, schemas, sessions, receipts, conflicts, previews, errors. Imports no backend |
+| `src/metarelay/schemas/` | `SchemaDefinition` and MetaRelay's own schema modules (`MODULES`), registered when `metarelay` is imported. See [`docs/schemas.md`](docs/schemas.md) |
 | `src/metarelay/backends/` | One module per backend: `local.py` (`file://`), `labarchives.py` (`labarchives://`), `elabftw.py` (`elabftw://`), `github.py` (`github://`) |
 | `src/metarelay/testing/` | `MemorySession`, the conformance suite, the fake GitHub server, and the fake LabArchives server with its smoke and cassette tools |
 | `src/metarelay/cli.py` | The `metarelay` command |

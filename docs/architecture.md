@@ -8,8 +8,11 @@ write. Read [concepts](concepts.md) first for the vocabulary.
 ```
 src/metarelay/
 ├── __init__.py          re-exports metarelay.core: the whole public API
-├── cli.py               the metarelay command (ls, mkdir, write, read)
+├── cli.py               the metarelay command (ls, mkdir, write, read, schema export)
 ├── core/                backend-neutral: the public API, and it imports no backend
+├── schemas/
+│   ├── __init__.py      MODULES (MetaRelay's schema modules), registered on import; JSON Schema export
+│   └── definition.py    SchemaDefinition: a schema's versions, migrations, examples, NDX target, to_nwb
 ├── backends/
 │   ├── local.py         file://, the reference backend
 │   ├── labarchives.py   labarchives://, built on labapi
@@ -21,6 +24,7 @@ src/metarelay/
     ├── conformance.py         the suite every backend must pass (BackendConformance)
     ├── github_fake.py         a fake GitHub API server, standard library only
     ├── labarchives_fake.py    a fake LabArchives API server, standard library only
+    ├── schemas.py             check_schema_definition, the checks every schema passes
     ├── labarchives_smoke.py   a live check DSST runs against real LabArchives
     └── labarchives_cassettes.py  records traffic, and compares the fake with it
 ```
@@ -40,15 +44,22 @@ third-party package can add a backend without changing MetaRelay.
 | `destination.py` | Parsing and normalizing destination URIs. Refuses a URI with a username or password in it, so credentials never land in a receipt or an error |
 | `auth.py` | `AuthFlow` (none, token, redirect) and `LoginChallenge`, the plain data a redirect login passes between its two halves |
 | `config.py` | `DestinationConfig` and `TokenConfig`: how credentials reach a backend. A config reads environment variables only under its own prefix, and never echoes a value in an error |
-| `record.py` | `Record`, the envelope that moves between destinations. Validates its payload against the schema registry when created |
-| `registry.py` | `SchemaRegistry` and `register_schema`. Validates a payload and returns its normal form, the exact JSON a backend saves. Refuses schemas that would drop unknown keys or couldn't read back what they save |
-| `model.py` | `MetaRelayModel`, the base of every public model. Turns pydantic's errors into `metarelay.ValidationError`, without input values in the message |
+| `record.py` | `Record`, the envelope that moves between destinations. Validates its payload against the schema registry when created. `upgrade_record`, the only thing that upgrades a record to a newer schema version |
+| `registry.py` | `SchemaRegistry` and `register_schema`. Validates a payload and returns its normal form, the exact JSON a backend saves. Refuses schemas that would drop unknown keys or couldn't read back what they save. Holds every version of a schema and the migrations between them, runs them (`upgrade_payload`), and exports a version's JSON Schema |
+| `model.py` | `MetaRelayModel`, the base of every public model. Turns pydantic's errors into `metarelay.ValidationError`, without input values in the message. `SchemaModel`, the base for payload models |
 | `path.py` | `LogicalPath` (a tuple of names) and `Container` (a path plus the backend's own ID). Rejects only names unsafe on every backend |
 | `checksum.py` | `record_checksum` (SHA-256 of canonical JSON, without `updated_at`) and `preview_checksum` |
 | `conflict.py` | `WriteMode`, `WriteAction`, and `decide_write`: the one function that decides write, skip, or `ConflictError`, for every backend |
 | `receipt.py` | `Receipt`, `FileReceipt`, and `SyncIndex`, the receipts an application keeps between writes |
 | `preview.py` | Readable previews. A renderer turns a record into headings and tables; formatters turn those into HTML and Markdown. Backends store the result and never build markup themselves |
 | `errors.py` | The error classes. Every backend translates its native errors into these, with no URL, token, or signature in the message. Also `DuplicateNameWarning`, for a listing that told same-named siblings apart |
+
+`metarelay.schemas` sits on top of the core and imports no backend. It holds
+the `SchemaDefinition` descriptor that MetaRelay's schema modules and
+applications both use, and the list of MetaRelay's own modules. Importing
+`metarelay` registers those in the default registry. Their `to_nwb`
+builders live in separate modules, imported only when loaded, so `pynwb`
+stays in the `nwb` extra. See [Schemas](schemas.md).
 
 Rules that keep the core neutral:
 

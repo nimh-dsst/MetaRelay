@@ -18,6 +18,7 @@ New here? Start with the [Quickstart](quickstart.md), then read
 
 quickstart
 concepts
+schemas
 examples
 ```
 

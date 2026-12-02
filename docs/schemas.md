@@ -1,0 +1,212 @@
+# Schemas
+
+Every record's payload follows a registered schema. This page covers how a
+schema is versioned, how old records are upgraded, how a schema is exported
+as JSON Schema, and how it builds NWB. The same tools serve MetaRelay's own
+schemas and your application's.
+
+## Which schemas live in MetaRelay
+
+MetaRelay owns the record envelope (`Record`) and the models that map onto
+NWB and NDX types, with their `to_nwb` builders. An application's workflow
+models stay in the application. Chronoxiv's projects, equipment profiles,
+cohorts, session composition, and workspace document stay in Chronoxiv,
+which builds them from MetaRelay's models and registers its own record
+schemas. Backends move any registered record, wherever its schema lives.
+This is decision D6 in the
+[implementation plan](https://github.com/nimh-dsst/MetaRelay/blob/main/docs/IMPLEMENTATION_PLAN.md#5-open-decisions--risks).
+
+MetaRelay's own schema modules are planned: shared devices aligned to
+`ndx-ophys-devices`, then fiber photometry, then microscopy. Until then,
+register your own.
+
+## Defining a schema
+
+Describe each schema once with a `SchemaDefinition`: its ID, a payload
+model for every version, a migration from each version to the next, and
+example payloads. `register_definition` registers all of it. From the
+[`schema_versions` example](../examples/schema_versions.py):
+
+<!-- example: schema_versions.py#definition -->
+```python
+from typing import Any
+
+from metarelay import Record, SchemaDefinition, SchemaModel, register_definition, upgrade_record
+
+
+class ImplantV1(SchemaModel):
+    diameter: float
+    target_region: str
+
+
+class Implant(SchemaModel):
+    fiber_diameter_um: float
+    """Core diameter of the implanted fiber, in micrometers."""
+    target_region: str
+
+
+def implant_v1_to_v2(payload: dict[str, Any]) -> dict[str, Any]:
+    payload["fiber_diameter_um"] = payload.pop("diameter")
+    return payload
+
+
+IMPLANT = SchemaDefinition(
+    schema_id="lab.versioned_implant",
+    models={1: ImplantV1, 2: Implant},
+    migrations={1: implant_v1_to_v2},
+    examples={
+        1: [{"diameter": 400, "target_region": "VTA"}],
+        2: [{"fiber_diameter_um": 400, "target_region": "VTA"}],
+    },
+)
+register_definition(IMPLANT)
+```
+
+- **`SchemaModel`** is the base for payload models. It refuses unknown keys
+  (`extra="forbid"`), NaN and infinity, and raises `metarelay.ValidationError`.
+  A docstring under a field becomes its description in the JSON Schema and
+  in these docs. A plain pydantic model works too, as long as it sets
+  `extra`.
+- **Versions** are consecutive. The highest is the one new records use.
+  Keep every older model: records written at an old version stay readable.
+- **Migrations** take a version N payload in normal form (a copy, so
+  changing it is fine) and return the version N+1 payload. One is needed
+  from each version but the latest.
+- **Examples** are needed for the latest version. Examples of older versions
+  are upgraded in the schema checks, so they test the migrations.
+- **`ndx`** names the NWB extension and version the models map onto, such
+  as `NdxTarget("ndx-fiber-photometry", "0.2.4")`.
+
+A definition that doesn't hold together (a gap between versions, a missing
+migration, no example) raises `ConfigurationError` when it is created.
+`register_schema(schema_id, version, model)` still registers a single
+version without a definition.
+
+## Upgrading old records
+
+MetaRelay never upgrades a record on its own. A record read from a
+destination keeps the version it was written at, so its checksum still
+matches its receipt and nothing reports a false conflict. Every registered
+version stays readable. Upgrade a record when you choose to:
+
+<!-- example: schema_versions.py#upgrade -->
+```python
+old = Record(
+    schema_id="lab.versioned_implant",
+    schema_version=1,
+    record_id="implant-M1",
+    payload={"diameter": 400, "target_region": "VTA"},
+)
+new = upgrade_record(old)  # a new record at v2; old is unchanged
+```
+
+`upgrade_record` runs each migration in turn and validates the result of
+each step. It keeps the record ID, context, and `updated_at`. Pass
+`to_version=` to stop at an earlier version. A missing migration raises
+`ConfigurationError`; a migration that fails, or returns an invalid payload,
+raises `ValidationError` naming the step.
+
+The upgraded record has a new checksum. Writing it with the old record's
+receipt is an ordinary update, not a conflict.
+
+## JSON Schema
+
+Tools that don't run Python, such as AI skills that write metadata, can
+validate payloads against the same contract. Ask the registry for one
+version:
+
+<!-- example: schema_versions.py#json-schema -->
+```python
+from metarelay.core.registry import default_registry
+
+schema = default_registry.json_schema("lab.versioned_implant", IMPLANT.latest_version)
+```
+
+or write every registered version to a folder, one
+`<schema_id>.v<N>.schema.json` file each:
+
+```sh
+metarelay --import lab_schemas schema export schemas/
+```
+
+Each file is JSON Schema draft 2020-12 of the payload, with an
+`x-metarelay` keyword naming the schema ID and version.
+
+## NWB builders
+
+A definition can name a `to_nwb` builder as `"package.module:function"`.
+The module is imported only when the builder is loaded, so `import metarelay`
+never needs `pynwb`:
+
+```python
+build = IMPLANT.load_to_nwb()  # imports the builder's module now
+build(payload, nwbfile)  # payload: the latest model; nwbfile: a pynwb.NWBFile
+```
+
+Without `pynwb`, or an NWB extension the builder imports, `load_to_nwb`
+raises `ConfigurationError` that says to install `metarelay[nwb]`.
+
+## Testing a schema
+
+`metarelay.testing.check_schema_definition` runs the checks every MetaRelay
+schema passes: the definition registers, each example is valid at its
+version, each older example upgrades to the latest version, every version
+exports a JSON Schema, and the `to_nwb` builder imports when `pynwb` is
+installed. Call it in your own tests:
+
+```python
+from metarelay.testing import check_schema_definition
+
+
+def test_implant_schema():
+    check_schema_definition(IMPLANT)
+```
+
+## Adding a schema module to MetaRelay
+
+1. Write the module under `src/metarelay/schemas/`, exporting `SCHEMAS`, a
+   tuple of its `SchemaDefinition`s. Put `to_nwb` builders in a separate
+   module that imports `pynwb`.
+2. Add the module's name to `MODULES` in `src/metarelay/schemas/__init__.py`.
+   Importing `metarelay` then registers it, and `tests/schemas/` runs
+   `check_schema_definition` on it and checks its examples against its
+   exported JSON Schema.
+3. Regenerate the golden JSON Schema files, which a test compares with the
+   export, and commit them:
+
+   ```sh
+   rm -f tests/schemas/golden/*.schema.json
+   uv run metarelay schema export tests/schemas/golden
+   ```
+
+4. List the module in the reference below, under "MetaRelay's schemas",
+   with `.. automodule:: metarelay.schemas.<module>` in an `eval-rst`
+   block. A test fails until every module in `MODULES` is listed.
+
+## Reference
+
+Generated from the code. Autodoc only works in reStructuredText, so these
+directives sit in `eval-rst` blocks.
+
+```{eval-rst}
+.. autoclass:: metarelay.schemas.SchemaDefinition
+   :members: latest_version, model, load_to_nwb
+
+.. autoclass:: metarelay.schemas.NdxTarget
+
+.. autofunction:: metarelay.schemas.register_definition
+
+.. autopydantic_model:: metarelay.SchemaModel
+
+.. autofunction:: metarelay.upgrade_record
+
+.. autoclass:: metarelay.SchemaRegistry
+   :members: register, register_migration, versions, latest_version, upgrade_payload,
+      json_schema, validate_payload
+
+.. autofunction:: metarelay.testing.check_schema_definition
+```
+
+### MetaRelay's schemas
+
+None yet. The shared device models and fiber photometry come next.
