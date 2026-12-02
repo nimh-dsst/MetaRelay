@@ -9,16 +9,22 @@ without changing MetaRelay::
 
     register_schema("chronoxiv.implant", 3, ImplantPayload)
 
-Versioning and migrations between versions are #8. This module only answers
-"is this payload valid for schema X, version N?".
+A schema can have several versions. Each stays registered, so records written
+at an old version stay readable. A migration turns a version N payload into a
+version N+1 payload, and ``upgrade_payload`` runs the chain from any version
+to the latest. Nothing upgrades a record on its own: reading returns it at
+the version it was written at, and ``metarelay.upgrade_record`` upgrades it
+when the caller asks. ``metarelay.schemas.SchemaDefinition`` bundles a
+schema's versions, migrations, and examples, and registers them in one call.
 """
 
 from __future__ import annotations
 
+import copy
 import json
 import math
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, get_args
@@ -28,7 +34,13 @@ from pydantic_core import PydanticSerializationError
 
 from metarelay.core.errors import ConfigurationError, ValidationError
 
-__all__ = ["SchemaRegistry", "SchemaSpec", "default_registry", "register_schema"]
+__all__ = ["Migration", "SchemaRegistry", "SchemaSpec", "default_registry", "register_schema"]
+
+Migration = Callable[[dict[str, Any]], dict[str, Any]]
+"""Turns a payload in normal form at version N into a payload for version N+1.
+
+It gets a copy, so it may change its argument and return it.
+"""
 
 SCHEMA_ID_PATTERN = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$")
 
@@ -47,6 +59,7 @@ class SchemaRegistry:
 
     def __init__(self) -> None:
         self._specs: dict[tuple[str, int], SchemaSpec] = {}
+        self._migrations: dict[tuple[str, int], Migration] = {}
 
     def register(self, schema_id: str, version: int, model: type[pydantic.BaseModel]) -> SchemaSpec:
         """Register ``model`` as the payload model for ``schema_id`` at ``version``.
@@ -92,6 +105,104 @@ class SchemaRegistry:
             raise ValidationError(f"Schema {schema_id} v{version} is not registered.")
         return spec
 
+    def versions(self, schema_id: str) -> list[int]:
+        """The registered versions of ``schema_id``, oldest first.
+
+        Raises ``ValidationError`` if no version is registered.
+        """
+        found = sorted(version for each, version in self._specs if each == schema_id)
+        if not found:
+            raise ValidationError(f"Schema {schema_id} is not registered.")
+        return found
+
+    def latest_version(self, schema_id: str) -> int:
+        """The highest registered version of ``schema_id``."""
+        return self.versions(schema_id)[-1]
+
+    def register_migration(self, schema_id: str, from_version: int, migrate: Migration) -> None:
+        """Register ``migrate`` to turn ``from_version`` payloads into ``from_version + 1``.
+
+        Both versions must be registered first. Registering the same function
+        twice is a no-op; a different one for the same step raises
+        ``ConfigurationError``.
+        """
+        to_version = from_version + 1
+        for version in (from_version, to_version):
+            if (schema_id, version) not in self._specs:
+                raise ConfigurationError(
+                    f"Can't register a migration from {schema_id} v{from_version} to "
+                    f"v{to_version}: v{version} is not registered."
+                )
+        key = (schema_id, from_version)
+        existing = self._migrations.get(key)
+        if existing is not None and existing is not migrate:
+            raise ConfigurationError(
+                f"A different migration from {schema_id} v{from_version} to v{to_version} "
+                "is already registered."
+            )
+        self._migrations[key] = migrate
+
+    def upgrade_payload(
+        self,
+        schema_id: str,
+        version: int,
+        payload: Mapping[str, Any],
+        to_version: int | None = None,
+    ) -> dict[str, Any]:
+        """Migrate ``payload`` from ``version`` to ``to_version`` (default: the latest).
+
+        Validates the payload at ``version``, then runs one migration per
+        step and validates the result of each, so a bad migration is caught
+        at the step that broke it. Returns the payload in normal form.
+
+        Raises ``ConfigurationError`` if a step has no migration, and
+        ``ValidationError`` if the payload is invalid, a migration fails, or
+        ``to_version`` is older than ``version``.
+        """
+        current = self.validate_payload(schema_id, version, payload)
+        target = self.latest_version(schema_id) if to_version is None else to_version
+        if target < version:
+            raise ValidationError(
+                f"Can't migrate {schema_id} from v{version} back to v{target}: "
+                "migrations only go forward."
+            )
+        self.get(schema_id, target)
+        for step in range(version, target):
+            migrate = self._migrations.get((schema_id, step))
+            if migrate is None:
+                raise ConfigurationError(
+                    f"No migration is registered from {schema_id} v{step} to v{step + 1}."
+                )
+            try:
+                migrated = migrate(copy.deepcopy(current))
+            except Exception as error:  # a migration can fail in any way
+                raise ValidationError(
+                    f"Migrating {schema_id} from v{step} to v{step + 1} failed: "
+                    f"{type(error).__name__}: {error}"
+                ) from error
+            try:
+                current = self.validate_payload(schema_id, step + 1, migrated)
+            except ValidationError as error:
+                raise ValidationError(
+                    f"Migrating {schema_id} from v{step} to v{step + 1} gave an invalid "
+                    f"payload: {error}"
+                ) from None
+        return current
+
+    def json_schema(self, schema_id: str, version: int) -> dict[str, Any]:
+        """The JSON Schema of the payload, for consumers that don't run Python.
+
+        Describes what ``validate_payload`` accepts. The extra
+        ``x-metarelay`` keyword names the schema ID and version.
+        """
+        model = self.get(schema_id, version).model
+        exported = model.model_json_schema(by_alias=True, mode="validation")
+        return {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "x-metarelay": {"schema_id": schema_id, "schema_version": version},
+            **exported,
+        }
+
     def __contains__(self, key: object) -> bool:
         return key in self._specs
 
@@ -135,13 +246,17 @@ class SchemaRegistry:
             raise ValidationError(
                 f"Payload is not valid for {schema_id} v{version}: {error}"
             ) from error
+        except ValidationError as error:  # a SchemaModel translates its own errors
+            raise ValidationError(
+                f"Payload is not valid for {schema_id} v{version}: {error}"
+            ) from None
         what = f"Payload for {schema_id} v{version}"
         normal = _json_form(validated, what)
         if normal == payload:
             return normal  # already normal (a record read back): the round trip holds
         try:
             again = _json_form(model.model_validate(normal), what)
-        except pydantic.ValidationError as error:
+        except (pydantic.ValidationError, ValidationError) as error:
             raise ValidationError(f"{what} would not read back after saving: {error}") from error
         if again != normal:
             raise ValidationError(

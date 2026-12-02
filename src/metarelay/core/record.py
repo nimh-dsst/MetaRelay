@@ -24,6 +24,10 @@ Python can't stop ``record.payload["x"] = ...``. Treat them as read-only:
 an edit made that way skips validation. To change a record, validate a new
 one: ``Record.model_validate({**record.model_dump(), "payload": new_payload})``.
 (``model_copy(update=...)`` skips validation too.)
+
+Records are never upgraded behind the caller's back. A record read from a
+destination keeps the schema version it was written at, so its checksum
+still matches its receipt. ``upgrade_record`` upgrades it when asked.
 """
 
 from __future__ import annotations
@@ -37,7 +41,7 @@ from pydantic import Field, ValidationInfo, field_validator
 from metarelay.core.model import MetaRelayModel
 from metarelay.core.registry import SCHEMA_ID_PATTERN, SchemaRegistry, default_registry
 
-__all__ = ["Record"]
+__all__ = ["Record", "upgrade_record"]
 
 # Same rule as Chronoxiv: safe as a filename and in a URL on every backend.
 RECORD_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -92,3 +96,29 @@ class Record(MetaRelayModel):
         return registry.validate_payload(
             info.data["schema_id"], info.data["schema_version"], payload
         )
+
+
+def upgrade_record(
+    record: Record, *, to_version: int | None = None, registry: SchemaRegistry | None = None
+) -> Record:
+    """Return ``record`` migrated to ``to_version`` (default: its schema's latest).
+
+    Runs the registered migrations (``SchemaRegistry.upgrade_payload``) and
+    validates the new record. ``record_id``, ``context`` and ``updated_at``
+    are kept: an upgrade changes the payload's form, not its meaning. A
+    record already at that version is returned as it is.
+
+    The upgraded record has a new checksum. Writing it with the old
+    record's receipt is an ordinary update, not a conflict.
+    """
+    registry = default_registry if registry is None else registry
+    target = registry.latest_version(record.schema_id) if to_version is None else to_version
+    if target == record.schema_version:
+        return record
+    payload = registry.upgrade_payload(
+        record.schema_id, record.schema_version, record.payload, to_version=target
+    )
+    return Record.model_validate(
+        {**record.model_dump(), "schema_version": target, "payload": payload},
+        context={"registry": registry},
+    )

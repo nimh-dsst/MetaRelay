@@ -3,7 +3,7 @@ from typing import Any
 import pydantic
 import pytest
 
-from metarelay import ConfigurationError, ValidationError
+from metarelay import ConfigurationError, SchemaModel, ValidationError
 from metarelay.core.registry import SchemaRegistry
 
 
@@ -222,3 +222,143 @@ class TestRoundTrip:
         registry.register("app.lossy", 1, Lossy)
         with pytest.raises(ValidationError, match="would not read back"):
             registry.validate_payload("app.lossy", 1, {"code": 7})
+
+
+class V1(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(extra="forbid")
+
+    diameter: float
+
+
+class V2(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(extra="forbid")
+
+    diameter_um: float
+
+
+class V3(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(extra="forbid")
+
+    diameter_um: float
+    unit_checked: bool
+
+
+def v1_to_v2(payload: dict[str, Any]) -> dict[str, Any]:
+    return {"diameter_um": payload.pop("diameter")}
+
+
+def v2_to_v3(payload: dict[str, Any]) -> dict[str, Any]:
+    return {**payload, "unit_checked": True}
+
+
+@pytest.fixture
+def versioned() -> SchemaRegistry:
+    registry = SchemaRegistry()
+    for version, model in ((1, V1), (2, V2), (3, V3)):
+        registry.register("app.fiber", version, model)
+    registry.register_migration("app.fiber", 1, v1_to_v2)
+    registry.register_migration("app.fiber", 2, v2_to_v3)
+    return registry
+
+
+class TestVersions:
+    def test_versions_and_latest(self, versioned: SchemaRegistry) -> None:
+        versioned.register("app.other", 4, Payload)
+        assert versioned.versions("app.fiber") == [1, 2, 3]
+        assert versioned.latest_version("app.fiber") == 3
+        assert versioned.latest_version("app.other") == 4
+
+    def test_unregistered_schema_has_no_versions(self) -> None:
+        with pytest.raises(ValidationError, match=r"app\.missing is not registered"):
+            SchemaRegistry().latest_version("app.missing")
+
+
+class TestMigrations:
+    def test_upgrade_runs_every_step_to_the_latest(self, versioned: SchemaRegistry) -> None:
+        old = {"diameter": 400}
+        upgraded = versioned.upgrade_payload("app.fiber", 1, old)
+        assert upgraded == {"diameter_um": 400.0, "unit_checked": True}
+        assert old == {"diameter": 400}  # v1_to_v2 pops from a copy
+
+    def test_upgrade_stops_at_to_version(self, versioned: SchemaRegistry) -> None:
+        upgraded = versioned.upgrade_payload("app.fiber", 1, {"diameter": 400}, to_version=2)
+        assert upgraded == {"diameter_um": 400.0}
+
+    def test_upgrade_to_the_same_version_only_validates(self, versioned: SchemaRegistry) -> None:
+        given = {"diameter_um": "4", "unit_checked": 1}
+        upgraded = versioned.upgrade_payload("app.fiber", 3, given)
+        assert upgraded == {"diameter_um": 4.0, "unit_checked": True}
+
+    def test_the_old_payload_must_be_valid(self, versioned: SchemaRegistry) -> None:
+        with pytest.raises(ValidationError, match=r"not valid for app\.fiber v1"):
+            versioned.upgrade_payload("app.fiber", 1, {"diameter_um": 400})
+
+    def test_a_gap_in_the_chain_is_a_configuration_error(self) -> None:
+        registry = SchemaRegistry()
+        registry.register("app.fiber", 1, V1)
+        registry.register("app.fiber", 2, V2)
+        with pytest.raises(ConfigurationError, match=r"No migration .* v1 to v2"):
+            registry.upgrade_payload("app.fiber", 1, {"diameter": 1})
+
+    def test_migrations_only_go_forward(self, versioned: SchemaRegistry) -> None:
+        with pytest.raises(ValidationError, match="only go forward"):
+            versioned.upgrade_payload("app.fiber", 2, {"diameter_um": 1}, to_version=1)
+
+    def test_unregistered_target_version_is_refused(self, versioned: SchemaRegistry) -> None:
+        with pytest.raises(ValidationError, match=r"app\.fiber v9 is not registered"):
+            versioned.upgrade_payload("app.fiber", 1, {"diameter": 1}, to_version=9)
+
+    def test_a_migration_that_raises_is_a_validation_error(self) -> None:
+        registry = SchemaRegistry()
+        registry.register("app.fiber", 1, V1)
+        registry.register("app.fiber", 2, V2)
+        registry.register_migration("app.fiber", 1, lambda payload: {"x": payload["missing"]})
+        with pytest.raises(ValidationError, match=r"v1 to v2 failed: KeyError"):
+            registry.upgrade_payload("app.fiber", 1, {"diameter": 1})
+
+    def test_a_migration_that_returns_an_invalid_payload_names_the_step(self) -> None:
+        registry = SchemaRegistry()
+        registry.register("app.fiber", 1, V1)
+        registry.register("app.fiber", 2, V2)
+        registry.register_migration("app.fiber", 1, lambda payload: payload)
+        with pytest.raises(ValidationError, match=r"v1 to v2 gave an invalid payload"):
+            registry.upgrade_payload("app.fiber", 1, {"diameter": 1})
+
+    def test_both_versions_must_be_registered_first(self) -> None:
+        registry = SchemaRegistry()
+        registry.register("app.fiber", 1, V1)
+        with pytest.raises(ConfigurationError, match="v2 is not registered"):
+            registry.register_migration("app.fiber", 1, v1_to_v2)
+
+    def test_registering_a_migration_again(self, versioned: SchemaRegistry) -> None:
+        versioned.register_migration("app.fiber", 1, v1_to_v2)  # the same: a no-op
+        with pytest.raises(ConfigurationError, match="different migration"):
+            versioned.register_migration("app.fiber", 1, v2_to_v3)
+
+
+def test_json_schema_names_the_schema_and_describes_the_payload() -> None:
+    class Aliased(pydantic.BaseModel):
+        model_config = pydantic.ConfigDict(extra="forbid")
+
+        count: int = pydantic.Field(alias="Count")
+
+    registry = SchemaRegistry()
+    registry.register("app.aliased", 2, Aliased)
+    exported = registry.json_schema("app.aliased", 2)
+    assert exported["$schema"] == "https://json-schema.org/draft/2020-12/schema"
+    assert exported["x-metarelay"] == {"schema_id": "app.aliased", "schema_version": 2}
+    assert exported["properties"] == {"Count": {"title": "Count", "type": "integer"}}
+    assert exported["additionalProperties"] is False
+
+
+def test_a_schema_model_error_names_the_schema() -> None:
+    class Strict(SchemaModel):
+        value: float
+
+    registry = SchemaRegistry()
+    registry.register("app.strict", 1, Strict)
+    with pytest.raises(ValidationError, match=r"not valid for app\.strict v1: Invalid Strict"):
+        registry.validate_payload("app.strict", 1, {"value": "x"})
+    # SchemaModel refuses NaN itself, before it could be saved as null.
+    with pytest.raises(ValidationError, match=r"not valid for app\.strict v1"):
+        registry.validate_payload("app.strict", 1, {"value": float("nan")})

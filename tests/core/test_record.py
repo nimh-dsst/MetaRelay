@@ -4,7 +4,7 @@ import enum
 import pydantic
 import pytest
 
-from metarelay import Record, ValidationError, record_checksum
+from metarelay import Record, ValidationError, record_checksum, upgrade_record
 from metarelay.core.registry import SchemaRegistry
 
 
@@ -100,3 +100,58 @@ def test_record_round_trips_through_dump_and_json(rich) -> None:
     )
     assert Record.model_validate(record.model_dump()) == record
     assert Record.model_validate_json(record.model_dump_json()) == record
+
+
+class TestUpgradeRecord:
+    class Old(pydantic.BaseModel):
+        model_config = pydantic.ConfigDict(extra="forbid")
+
+        diameter: float
+
+    class New(pydantic.BaseModel):
+        model_config = pydantic.ConfigDict(extra="forbid")
+
+        diameter_um: float
+
+    @pytest.fixture
+    def registry(self) -> SchemaRegistry:
+        registry = SchemaRegistry()
+        registry.register("app.fiber", 1, self.Old)
+        registry.register("app.fiber", 2, self.New)
+        registry.register_migration("app.fiber", 1, lambda p: {"diameter_um": p["diameter"]})
+        return registry
+
+    def old_record(self, registry: SchemaRegistry) -> Record:
+        return Record.model_validate(
+            {
+                "schema_id": "app.fiber",
+                "schema_version": 1,
+                "record_id": "fiber-1",
+                "context": {"cohort": "A"},
+                "payload": {"diameter": 400},
+            },
+            context={"registry": registry},
+        )
+
+    def test_upgrades_to_the_latest_and_keeps_the_envelope(self, registry) -> None:
+        old = self.old_record(registry)
+        new = upgrade_record(old, registry=registry)
+        assert (new.schema_version, new.payload) == (2, {"diameter_um": 400.0})
+        assert (new.record_id, new.context, new.updated_at) == (
+            old.record_id,
+            old.context,
+            old.updated_at,
+        )
+        assert record_checksum(new) != record_checksum(old)
+        assert old.schema_version == 1  # the original is untouched
+
+    def test_a_record_at_the_target_version_is_returned_as_is(self, registry) -> None:
+        old = self.old_record(registry)
+        assert upgrade_record(old, to_version=1, registry=registry) is old
+
+    def test_uses_the_default_registry(self, isolated_registry, make_record) -> None:
+        isolated_registry.register("test.fiber", 2, self.New)
+        isolated_registry.register_migration(
+            "test.fiber", 1, lambda p: {"diameter_um": p["diameter_um"] * 2}
+        )
+        assert upgrade_record(make_record()).payload == {"diameter_um": 800.0}
