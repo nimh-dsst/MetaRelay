@@ -50,6 +50,14 @@ wavelengths, volumes, and titers must be positive, a wavelength range must
 be in order, a name can't contain `/` or `:`, and `injection_date` is a
 date, written to NWB as ISO 8601 text.
 
+One field is MetaRelay's own, not the extension's: `ViralVector.titer_unknown_reason`,
+marked `"x-metarelay-extension": true` in the JSON Schema. Labs sometimes
+use a vector whose titer is not known, and NDX requires one. Record that as
+a null `titer_in_vg_per_ml` with a reason. `missing_ndx_fields` then counts
+the titer as given, and the builder writes NaN for it and adds "Viral titer
+is unknown (NaN vg/mL): <reason>" after the description. A reason together
+with a titer is refused, and a null titer without a reason is missing.
+
 The builders are in `metarelay.schemas.devices.nwb`, which needs
 `metarelay[nwb]`. `add_device(payload, nwbfile)` is every device record's
 `to_nwb`: it adds the device to `nwbfile.devices` and its model to
@@ -258,5 +266,6 @@ directives sit in `eval-rst` blocks.
    :exclude-members: SCHEMAS, NDX_OPHYS_DEVICES, WavelengthRange
 
 .. automodule:: metarelay.schemas.ndx
-   :members: NdxModel, ndx_required, missing_ndx_fields, require_ndx_fields
+   :members: NdxModel, ndx_required, metarelay_extension, missing_ndx_fields,
+      require_ndx_fields
 ```
