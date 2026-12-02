@@ -29,13 +29,19 @@ Records and nested models:
 
 from __future__ import annotations
 
+import math
 from datetime import date
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, Field
+from pydantic import AfterValidator, Field, model_validator
 
 from metarelay.schemas.definition import NdxTarget, SchemaDefinition
-from metarelay.schemas.ndx import NWB_NAME_PATTERN, NdxModel, ndx_required
+from metarelay.schemas.ndx import (
+    NWB_NAME_PATTERN,
+    NdxModel,
+    metarelay_extension,
+    ndx_required,
+)
 
 __all__ = [
     "NDX_OPHYS_DEVICES",
@@ -431,7 +437,12 @@ class OpticalLens(Device):
 
 
 class ViralVector(NdxModel):
-    """A viral vector that delivers an indicator or effector."""
+    """A viral vector that delivers an indicator or effector.
+
+    A titer that is not known is recorded as a null ``titer_in_vg_per_ml``
+    with a ``titer_unknown_reason``. NDX requires a titer, so NWB gets NaN,
+    and the reason is added to the description.
+    """
 
     ndx_type = "ViralVector"
 
@@ -442,9 +453,36 @@ class ViralVector(NdxModel):
     manufacturer: str | None = ndx_required()
     """Manufacturer of the vector."""
     titer_in_vg_per_ml: float | None = ndx_required(gt=0)
-    """Titer, in viral genomes per milliliter, such as 1e12."""
+    """Titer, in viral genomes per milliliter, such as 1e12. Leave it null
+    and give ``titer_unknown_reason`` when the titer is not known."""
     description: str | None = None
     """Free-text description of the vector."""
+    titer_unknown_reason: str | None = metarelay_extension(min_length=1)
+    """Why the titer is not known. A MetaRelay field, not in NDX: give it only
+    with a null titer. NWB gets a NaN titer and this reason in the description."""
+
+    @model_validator(mode="after")
+    def _reason_only_without_titer(self) -> ViralVector:
+        if self.titer_unknown_reason is not None and self.titer_in_vg_per_ml is not None:
+            raise ValueError(
+                "titer_unknown_reason is only for an unknown titer: "
+                "leave titer_in_vg_per_ml null, or drop the reason"
+            )
+        return self
+
+    def ndx_fields_given_otherwise(self) -> frozenset[str]:
+        if self.titer_unknown_reason is not None:
+            return frozenset({"titer_in_vg_per_ml"})  # unknown, with a reason
+        return frozenset()
+
+    def ndx_values(self) -> dict[str, Any]:
+        if self.titer_unknown_reason is None:
+            return {}
+        note = f"Viral titer is unknown (NaN vg/mL): {self.titer_unknown_reason}"
+        return {
+            "titer_in_vg_per_ml": math.nan,
+            "description": f"{self.description} {note}" if self.description else note,
+        }
 
 
 class ViralVectorInjection(NdxModel):

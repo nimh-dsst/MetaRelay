@@ -22,10 +22,12 @@ from metarelay.core.errors import ValidationError
 from metarelay.core.model import SchemaModel
 
 __all__ = [
+    "METARELAY_EXTENSION_KEY",
     "NDX_REQUIRED_KEY",
     "NDX_TYPE_KEY",
     "NWB_NAME_PATTERN",
     "NdxModel",
+    "metarelay_extension",
     "missing_ndx_fields",
     "ndx_required",
     "require_ndx_fields",
@@ -33,6 +35,9 @@ __all__ = [
 
 NDX_REQUIRED_KEY = "x-ndx-required"
 """JSON Schema keyword on a field the NWB extension requires."""
+
+METARELAY_EXTENSION_KEY = "x-metarelay-extension"
+"""JSON Schema keyword on a field MetaRelay adds that the NWB extension doesn't have."""
 
 NDX_TYPE_KEY = "x-ndx-type"
 """JSON Schema keyword naming the NWB extension type a model maps onto."""
@@ -59,6 +64,23 @@ class NdxModel(SchemaModel):
     ndx_type: ClassVar[str]
     """The NWB extension type this model maps onto, such as ``"OpticalFiber"``."""
 
+    def ndx_fields_given_otherwise(self) -> frozenset[str]:
+        """NDX-required fields left empty that this payload supplies another way.
+
+        ``missing_ndx_fields`` doesn't count them. A model with a
+        ``metarelay_extension`` field overrides this, together with
+        ``ndx_values``.
+        """
+        return frozenset()
+
+    def ndx_values(self) -> dict[str, Any]:
+        """Values to build the NWB object with in place of the fields' own.
+
+        The NWB builders apply these last. A model whose extension field
+        stands in for an NDX value (an unknown titer, say) returns it here.
+        """
+        return {}
+
 
 def ndx_required(**constraints: Any) -> Any:
     """A field the NWB extension requires, but a record may leave out.
@@ -68,6 +90,24 @@ def ndx_required(**constraints: Any) -> Any:
         numerical_aperture: float | None = ndx_required(gt=0)
     """
     return pydantic.Field(default=None, json_schema_extra={NDX_REQUIRED_KEY: True}, **constraints)
+
+
+def metarelay_extension(**constraints: Any) -> Any:
+    """A field MetaRelay adds that the NWB extension doesn't have.
+
+    It is optional, marked ``"x-metarelay-extension": true`` in the JSON
+    Schema, and never passed to the NWB extension's constructor. The model
+    says how it reaches NWB through ``ndx_values``.
+    """
+    return pydantic.Field(
+        default=None, json_schema_extra={METARELAY_EXTENSION_KEY: True}, **constraints
+    )
+
+
+def is_metarelay_extension(field: pydantic.fields.FieldInfo) -> bool:
+    """Whether ``field`` was declared with ``metarelay_extension``."""
+    extra = field.json_schema_extra
+    return isinstance(extra, dict) and extra.get(METARELAY_EXTENSION_KEY) is True
 
 
 def _is_ndx_required(field: pydantic.fields.FieldInfo) -> bool:
@@ -83,10 +123,11 @@ def missing_ndx_fields(payload: NdxModel) -> list[str]:
     means NWB can be built from it.
     """
     missing: list[str] = []
+    given_otherwise = payload.ndx_fields_given_otherwise()
     for name, field in type(payload).model_fields.items():
         value = getattr(payload, name)
         if value is None:
-            if _is_ndx_required(field):
+            if _is_ndx_required(field) and name not in given_otherwise:
                 missing.append(name)
         elif isinstance(value, NdxModel):
             missing.extend(f"{name}.{inner}" for inner in missing_ndx_fields(value))

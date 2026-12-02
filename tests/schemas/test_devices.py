@@ -6,6 +6,7 @@ run in test_modules.py. These cover the rules specific to the devices.
 
 from __future__ import annotations
 
+import math
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,13 @@ VECTOR = {
     "construct_name": "AAV1-Syn-GCaMP6f",
     "manufacturer": "Addgene",
     "titer_in_vg_per_ml": 1e13,
+}
+UNKNOWN_TITER_VECTOR = {
+    "name": "aav-gcamp-old-lot",
+    "construct_name": "AAV1-Syn-GCaMP6f",
+    "manufacturer": "Addgene",
+    "description": "Lot 12.",
+    "titer_unknown_reason": "The lot sheet was lost.",
 }
 INJECTION = {
     "name": "injection-vta-left",
@@ -88,6 +96,28 @@ class TestRecordModels:
             "manufacturer",
             "titer_in_vg_per_ml",
         ]
+
+    def test_an_unknown_titer_is_null_with_a_reason(self) -> None:
+        vector = ViralVector.model_validate(UNKNOWN_TITER_VECTOR)
+        assert vector.titer_in_vg_per_ml is None
+        assert missing_ndx_fields(vector) == []
+
+    def test_a_null_titer_without_a_reason_is_missing(self) -> None:
+        vector = ViralVector.model_validate({**VECTOR, "titer_in_vg_per_ml": None})
+        assert missing_ndx_fields(vector) == ["titer_in_vg_per_ml"]
+
+    def test_a_reason_with_a_titer_is_refused(self) -> None:
+        with pytest.raises(ValidationError, match="titer_unknown_reason is only for an unknown"):
+            ViralVector.model_validate({**VECTOR, "titer_unknown_reason": "lost"})
+
+    def test_an_empty_reason_is_refused(self) -> None:
+        with pytest.raises(ValidationError, match="titer_unknown_reason"):
+            ViralVector.model_validate({**UNKNOWN_TITER_VECTOR, "titer_unknown_reason": ""})
+
+    def test_the_reason_is_marked_as_a_metarelay_extension(self) -> None:
+        properties = ViralVector.model_json_schema()["properties"]
+        assert properties["titer_unknown_reason"]["x-metarelay-extension"] is True
+        assert "x-metarelay-extension" not in properties["titer_in_vg_per_ml"]
 
     @pytest.mark.parametrize("bad", [[500.0, 400.0], [0.0, 400.0], [400.0]])
     def test_a_wavelength_range_is_positive_and_ordered(self, bad: list[float]) -> None:
@@ -280,6 +310,33 @@ class TestToNdx:
         assert type(built).__name__ == "Indicator"
         assert_matches(built, indicator)
         assert built.viral_vector_injection.injection_date == "2026-03-02"
+
+    @pytest.mark.parametrize(
+        ("description", "expected"),
+        [
+            ("Lot 12.", "Lot 12. Viral titer is unknown (NaN vg/mL): The lot sheet was lost."),
+            (None, "Viral titer is unknown (NaN vg/mL): The lot sheet was lost."),
+        ],
+        ids=["after-description", "no-description"],
+    )
+    def test_an_unknown_titer_is_nan_with_the_reason_in_the_description(
+        self, nwbfile: Any, description: str | None, expected: str
+    ) -> None:
+        # A written-and-read check needs a container for the vector: #10's FiberPhotometry.
+        from metarelay.schemas.devices.nwb import to_ndx
+
+        vector = ViralVector.model_validate({**UNKNOWN_TITER_VECTOR, "description": description})
+        built = to_ndx(vector)
+        assert math.isnan(built.titer_in_vg_per_ml)
+        assert built.description == expected
+        assert not hasattr(built, "titer_unknown_reason")
+
+    def test_an_unknown_titer_reaches_a_linked_vector(self, nwbfile: Any) -> None:
+        from metarelay.schemas.devices.nwb import to_ndx
+
+        injection = {**INJECTION, "viral_vector": UNKNOWN_TITER_VECTOR}
+        built = to_ndx(ViralVectorInjection.model_validate(injection))
+        assert math.isnan(built.viral_vector.titer_in_vg_per_ml)
 
     def test_an_incomplete_object_names_what_ndx_needs(self, nwbfile: Any) -> None:
         from metarelay.schemas.devices.nwb import to_ndx

@@ -26,7 +26,7 @@ import pynwb
 
 from metarelay.core.errors import ValidationError
 from metarelay.schemas.devices import Device, DeviceModel
-from metarelay.schemas.ndx import NdxModel, require_ndx_fields
+from metarelay.schemas.ndx import NdxModel, is_metarelay_extension, require_ndx_fields
 
 __all__ = ["add_device", "to_ndx"]
 
@@ -91,11 +91,11 @@ def _device_model(
 
 
 def _ndx_kwargs(payload: NdxModel, exclude: Collection[str] = ()) -> dict[str, Any]:
-    """The constructor arguments: every field that is set, in the form NWB takes."""
+    """The constructor arguments: every NDX field that is set, in the form NWB takes."""
     kwargs: dict[str, Any] = {}
-    for field in type(payload).model_fields:
+    for field, info in type(payload).model_fields.items():
         value = getattr(payload, field)
-        if field in exclude or value is None:
+        if field in exclude or value is None or is_metarelay_extension(info):
             continue
         if isinstance(value, NdxModel):
             value = _ndx_class(value)(**_ndx_kwargs(value))
@@ -104,6 +104,7 @@ def _ndx_kwargs(payload: NdxModel, exclude: Collection[str] = ()) -> dict[str, A
         elif isinstance(value, tuple):
             value = list(value)
         kwargs[field] = value
+    kwargs.update(payload.ndx_values())
     return kwargs
 
 
