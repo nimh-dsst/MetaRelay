@@ -181,22 +181,36 @@ class FakeLabArchives:
                 self.add_notebook(email, name)
             return user.uid
 
-    def add_notebook(self, email: str, name: str) -> str:
-        """Give ``email`` a new notebook. Returns its notebook ID."""
+    def add_notebook(self, email: str, name: str, *, nbid: str | None = None) -> str:
+        """Give ``email`` a new notebook. Returns its notebook ID.
+
+        ``nbid`` sets the ID, for testing IDs with characters such as ``/``.
+        """
         with self._lock:
-            nbid = f"NB{next(self._ids)}"
+            nbid = nbid or f"NB{next(self._ids)}"
             self._notebooks[nbid] = name
             self._users[email].notebook_ids.append(nbid)
             return nbid
 
-    def add_node(self, notebook_id: str, parent_id: str, name: str, *, is_page: bool) -> str:
-        """Add a folder or page. ``parent_id`` is ``"0"`` for the top level."""
+    def add_node(
+        self,
+        notebook_id: str,
+        parent_id: str,
+        name: str,
+        *,
+        is_page: bool,
+        tree_id: str | None = None,
+    ) -> str:
+        """Add a folder or page. ``parent_id`` is ``"0"`` for the top level.
+
+        ``tree_id`` sets the ID, for testing IDs with characters such as ``/``.
+        """
         with self._lock:
             if parent_id != ROOT_TREE_ID:
                 parent = self._nodes.get(parent_id)
                 if parent is None or parent.notebook_id != notebook_id or parent.is_page:
                     raise _bad_id()
-            tree_id = f"{notebook_id}_{next(self._ids)}"
+            tree_id = tree_id or f"{notebook_id}_{next(self._ids)}"
             self._nodes[tree_id] = _Node(tree_id, notebook_id, parent_id, name, is_page)
             return tree_id
 

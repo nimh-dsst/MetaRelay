@@ -102,8 +102,62 @@ Listings mark pages with `Container.holds_records`.
 
 If a folder and a page in the same place share a name (a cohort folder named
 `Equipment` next to the `Equipment` page, say), records use the page and
-container operations use the folder. Two folders, or two pages, with the
-same name are ambiguous and raise `ConflictError`; rename one.
+container operations use the folder.
+
+### Notebooks, folders, and pages with the same name
+
+LabArchives lets two notebooks share a name, and two folders or two pages in
+the same place. It is common: LabArchives names new notebooks `My Notebook`.
+MetaRelay never renames anything in LabArchives. Instead, a name in a path
+can carry the LabArchives ID: `My Notebook (nbid <ID>)` for a notebook, with
+its notebook ID, and `Cohort (id <ID>)` for a folder or page, with its tree
+ID. [ADR 0004](adr/0004-labarchives-duplicate-names.md) records why.
+
+- Only that form carries an ID. `Session (2)` or `Run (7)` is an ordinary
+  name, found and created as written, even next to a folder named
+  `Session`. So is `Cohort (nbid 5)` for a folder: `nbid` is for notebooks.
+- `list_containers` adds the ID to a name that more than one notebook, more
+  than one folder, or more than one page in that place has. It adds it to
+  every node with that name, whatever its kind, and warns with
+  `DuplicateNameWarning`. Names nothing else shares are listed as they are,
+  and one folder and one page with the same name keep their plain name, as
+  above. Every listed name works as a path name, so `container.path` from a
+  listing finds that container, for records and for container operations.
+- A plain name that more than one notebook (or folder, or page) has raises
+  `ConflictError`, which names the ones to use instead:
+  `You have 2 notebooks named 'My Notebook'. Use 'My Notebook (nbid NB1)' or 'My Notebook (nbid NB2)', or rename one in LabArchives.`
+- The ID wins. If pages `Run` with IDs 7 and 9 sit next to a page someone
+  literally named `Run (id 7)`, the path name `Run (id 7)` finds page 7. The
+  literal page is listed with its own ID added, `Run (id 7) (id 12)`, so no
+  two nodes are listed under one name. A name like `Run (id 8)` finds a page
+  literally named so when no page `Run` has ID 8.
+- A mistyped ID raises `NotFoundError`, which names the IDs there are, and
+  `ensure_container` creates nothing:
+  `'Lab Notebook/Study' has no folder or page named 'Cohort' with ID 'typo'. Use 'Cohort (id 1234)' or 'Cohort (id 5678)'.`
+  This applies when something in that place has the name before the
+  parentheses. Otherwise the name is new, and `ensure_container` creates it
+  as written.
+- An ID is percent-encoded where a path name can't hold it: `/` is written
+  `%2F`, and `%`, parentheses, spaces, and control characters are encoded
+  too. Listings already show IDs that way. LabArchives IDs look like base64,
+  which can contain `/`.
+
+To show the warning to a user, catch it. Python shows a warning once per
+place in the code by default, so set it to `"always"` to see it on every
+listing:
+
+```python
+import warnings
+
+from metarelay import DuplicateNameWarning
+
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always", DuplicateNameWarning)
+    notebooks = session.list_containers(ROOT)
+notes = [str(w.message) for w in caught if issubclass(w.category, DuplicateNameWarning)]
+```
+
+`metarelay ls` does this, and prints each warning as `metarelay: warning: ...`.
 
 The `MetaRelay records` and `MetaRelay files` pages belong to their folder,
 so they aren't listed as containers and can't be created with

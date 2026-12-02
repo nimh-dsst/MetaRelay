@@ -27,6 +27,7 @@ import json
 import os
 import sys
 import uuid
+import warnings
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -35,6 +36,7 @@ from metarelay.core.conflict import WriteMode, accept_edits
 from metarelay.core.errors import (
     ConfigurationError,
     ConflictError,
+    DuplicateNameWarning,
     MetaRelayError,
     NotFoundError,
     ValidationError,
@@ -166,7 +168,18 @@ def _run(args: argparse.Namespace, session: Session) -> int:
     path = LogicalPath.parse(args.path)
 
     if args.command == "ls":
-        for container in session.list_containers(path):
+        # Shown every time, as a short message, not as a Python warning with a file and line.
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", DuplicateNameWarning)
+            containers = session.list_containers(path)
+        for warning in caught:
+            if issubclass(warning.category, DuplicateNameWarning):
+                print(f"metarelay: warning: {warning.message}", file=sys.stderr)
+            else:
+                warnings.warn_explicit(
+                    warning.message, warning.category, warning.filename, warning.lineno
+                )
+        for container in containers:
             print(f"{container.name}/")
         for stored in session.list_records(path):
             record = stored.record

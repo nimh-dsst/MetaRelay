@@ -48,7 +48,7 @@ third-party package can add a backend without changing MetaRelay.
 | `conflict.py` | `WriteMode`, `WriteAction`, and `decide_write`: the one function that decides write, skip, or `ConflictError`, for every backend |
 | `receipt.py` | `Receipt`, `FileReceipt`, and `SyncIndex`, the receipts an application keeps between writes |
 | `preview.py` | Readable previews. A renderer turns a record into headings and tables; formatters turn those into HTML and Markdown. Backends store the result and never build markup themselves |
-| `errors.py` | The error classes. Every backend translates its native errors into these, with no URL, token, or signature in the message |
+| `errors.py` | The error classes. Every backend translates its native errors into these, with no URL, token, or signature in the message. Also `DuplicateNameWarning`, for a listing that told same-named siblings apart |
 
 Rules that keep the core neutral:
 

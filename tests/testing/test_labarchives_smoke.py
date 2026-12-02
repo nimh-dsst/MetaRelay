@@ -6,10 +6,14 @@ captured cassette with the fake's answers shows where the fake is wrong.
 """
 
 import json
+import warnings
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 
+from metarelay.core.errors import DuplicateNameWarning
 from metarelay.testing.labarchives_fake import FakeLabArchives, serve_fake
 
 pytest.importorskip("labapi")
@@ -35,10 +39,16 @@ REPO = Path(__file__).resolve().parents[2]
 CASSETTES = sorted((REPO / "tests" / "cassettes" / "labarchives").glob("*.json"))
 
 
-@pytest.fixture
-def base_url(monkeypatch):
+def new_fake(*notebooks: str) -> FakeLabArchives:
+    """A fake with one user, who has ``notebooks`` (one "Lab Notebook" by default)."""
     fake = FakeLabArchives(akid=AKID, akpass=AKPASS)
-    fake.add_user(EMAIL, auth_code=CODE, notebooks=["Lab Notebook"])
+    fake.add_user(EMAIL, auth_code=CODE, notebooks=list(notebooks or ["Lab Notebook"]))
+    return fake
+
+
+@contextmanager
+def serving(fake: FakeLabArchives, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
+    """Serve ``fake`` and point the smoke script's environment at it. Yields its URL."""
     with serve_fake(fake) as url:
         monkeypatch.setenv("METARELAY_LABARCHIVES_AKID", AKID)
         monkeypatch.setenv("METARELAY_LABARCHIVES_AKPASS", AKPASS)
@@ -46,20 +56,21 @@ def base_url(monkeypatch):
         yield url
 
 
-def run_smoke(base_url: str, *extra: str) -> int:
+@pytest.fixture
+def base_url(monkeypatch):
+    with serving(new_fake(), monkeypatch) as url:
+        yield url
+
+
+def run_smoke(base_url: str, *extra: str, notebook: str = "Lab Notebook") -> int:
     uri = "labarchives://" + base_url.removeprefix("http://")
-    return main(["--uri", uri, "--notebook", "Lab Notebook", "--auto-login", *extra])
+    return main(["--uri", uri, "--notebook", notebook, "--auto-login", *extra])
 
 
 def fake_cassette(tmp_path: Path) -> Path:
     """Record the smoke run against a fresh fake."""
-    fake = FakeLabArchives(akid=AKID, akpass=AKPASS)
-    fake.add_user(EMAIL, auth_code=CODE, notebooks=["Lab Notebook"])
     path = tmp_path / "fake.json"
-    with serve_fake(fake) as url, pytest.MonkeyPatch.context() as patch:
-        patch.setenv("METARELAY_LABARCHIVES_AKID", AKID)
-        patch.setenv("METARELAY_LABARCHIVES_AKPASS", AKPASS)
-        patch.setenv("METARELAY_LABARCHIVES_API_URL", url)
+    with pytest.MonkeyPatch.context() as patch, serving(new_fake(), patch) as url:
         assert run_smoke(url, "--record", str(path)) == 0
     return path
 
@@ -81,13 +92,9 @@ def test_smoke_passes_against_the_fake(base_url: str, capsys) -> None:
 def test_smoke_reports_stripped_comments_and_still_passes(monkeypatch, capsys) -> None:
     # If LabArchives drops HTML comments when it saves an entry, the caption
     # still finds the preview; the smoke run says so instead of failing.
-    fake = FakeLabArchives(akid=AKID, akpass=AKPASS)
-    fake.add_user(EMAIL, auth_code=CODE, notebooks=["Lab Notebook"])
+    fake = new_fake()
     fake.strip_html_comments = True
-    with serve_fake(fake) as url:
-        monkeypatch.setenv("METARELAY_LABARCHIVES_AKID", AKID)
-        monkeypatch.setenv("METARELAY_LABARCHIVES_AKPASS", AKPASS)
-        monkeypatch.setenv("METARELAY_LABARCHIVES_API_URL", url)
+    with serving(fake, monkeypatch) as url:
         assert run_smoke(url) == 0
     out = capsys.readouterr().out
     assert "removes HTML comments" in out
@@ -96,8 +103,7 @@ def test_smoke_reports_stripped_comments_and_still_passes(monkeypatch, capsys) -
 
 def _smoke_with_hand_edit(monkeypatch, *edits: tuple[str, str], extra: tuple[str, ...] = ()) -> int:
     """Run ``--check-edits``, making each "by hand" edit ``(old, new)`` in the entry."""
-    fake = FakeLabArchives(akid=AKID, akpass=AKPASS)
-    fake.add_user(EMAIL, auth_code=CODE, notebooks=["Lab Notebook"])
+    fake = new_fake()
 
     def edit_the_preview(prompt: str = "") -> str:
         [entry] = [
@@ -113,10 +119,7 @@ def _smoke_with_hand_edit(monkeypatch, *edits: tuple[str, str], extra: tuple[str
         return ""
 
     monkeypatch.setattr("builtins.input", edit_the_preview)
-    with serve_fake(fake) as url:
-        monkeypatch.setenv("METARELAY_LABARCHIVES_AKID", AKID)
-        monkeypatch.setenv("METARELAY_LABARCHIVES_AKPASS", AKPASS)
-        monkeypatch.setenv("METARELAY_LABARCHIVES_API_URL", url)
+    with serving(fake, monkeypatch) as url:
         return run_smoke(url, "--check-edits", *extra)
 
 
@@ -151,6 +154,29 @@ def test_smoke_needs_an_existing_notebook(base_url: str, capsys) -> None:
     uri = "labarchives://" + base_url.removeprefix("http://")
     assert main(["--uri", uri, "--notebook", "Nope", "--auto-login"]) == 1
     assert "Nope" in capsys.readouterr().err
+
+
+def test_smoke_finds_one_of_two_notebooks_with_the_same_name(monkeypatch, capsys) -> None:
+    # The script looks notebooks up as the backend does, which owns the rules
+    # and their messages; this checks the script uses that lookup.
+    fake = new_fake("Lab Notebook", "Lab Notebook")
+    first, second = fake._users[EMAIL].notebook_ids
+    with serving(fake, monkeypatch) as url:
+        assert run_smoke(url) == 1
+        assert capsys.readouterr().err.startswith(
+            "Smoke test failed: You have 2 notebooks named 'Lab Notebook'. Use "
+        )
+        with warnings.catch_warnings():
+            # The error lists the notebooks without also warning about them.
+            warnings.simplefilter("error", DuplicateNameWarning)
+            assert run_smoke(url, notebook="Lab Notebook (nbid typo)") == 1
+        assert capsys.readouterr().err == (
+            "Smoke test failed: No notebook named 'Lab Notebook (nbid typo)'. Your notebooks: "
+            f"Lab Notebook (nbid {first}), Lab Notebook (nbid {second}).\n"
+        )
+        assert run_smoke(url, notebook=f"Lab Notebook (nbid {second})") == 0
+    assert "All smoke checks passed" in capsys.readouterr().out
+    assert {node.notebook_id for node in fake._nodes.values()} == {second}
 
 
 def test_smoke_reports_a_failed_login(base_url: str, monkeypatch, capsys) -> None:
