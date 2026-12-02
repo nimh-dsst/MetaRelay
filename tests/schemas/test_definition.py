@@ -96,10 +96,18 @@ class TestToNwb:
 
     def test_a_missing_extension_names_the_extra(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr("importlib.util.find_spec", lambda name: object())
-        definition = define(to_nwb="ndx_not_installed_anywhere:build")
+        definition = define(to_nwb="tests.schemas.sample_missing_extension:build")
         with pytest.raises(
             ConfigurationError, match=r"needs ndx_not_installed_anywhere, .*metarelay\[nwb\]"
         ):
+            definition.load_to_nwb()
+
+    def test_a_wrong_builder_path_is_not_blamed_on_the_extra(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr("importlib.util.find_spec", lambda name: object())
+        definition = define(to_nwb="tests.schemas.no_such_module:build")
+        with pytest.raises(ConfigurationError, match="no_such_module, which does not exist"):
             definition.load_to_nwb()
 
     def test_no_builder(self) -> None:

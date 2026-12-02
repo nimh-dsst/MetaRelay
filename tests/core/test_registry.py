@@ -278,7 +278,7 @@ class TestMigrations:
         old = {"diameter": 400}
         upgraded = versioned.upgrade_payload("app.fiber", 1, old)
         assert upgraded == {"diameter_um": 400.0, "unit_checked": True}
-        assert old == {"diameter": 400}  # v1_to_v2 pops from a copy
+        assert old == {"diameter": 400}  # v1_to_v2 pops, but not from the caller's dict
 
     def test_upgrade_stops_at_to_version(self, versioned: SchemaRegistry) -> None:
         upgraded = versioned.upgrade_payload("app.fiber", 1, {"diameter": 400}, to_version=2)
@@ -362,3 +362,27 @@ def test_a_schema_model_error_names_the_schema() -> None:
     # SchemaModel refuses NaN itself, before it could be saved as null.
     with pytest.raises(ValidationError, match=r"not valid for app\.strict v1"):
         registry.validate_payload("app.strict", 1, {"value": float("nan")})
+
+
+def test_a_schema_model_that_would_not_read_back_names_the_reason() -> None:
+    class Lossy(SchemaModel):
+        code: int
+
+        @pydantic.field_serializer("code")
+        def _as_text(self, value: int) -> str:
+            return f"#{value}"
+
+    registry = SchemaRegistry()
+    registry.register("app.lossy", 1, Lossy)
+    with pytest.raises(ValidationError, match="would not read back"):
+        registry.validate_payload("app.lossy", 1, {"code": 7})
+
+
+def test_register_versions_is_all_or_nothing() -> None:
+    registry = SchemaRegistry()
+    registry.register("app.fiber", 2, Payload)
+    with pytest.raises(ConfigurationError, match=r"app\.fiber v2 is already registered"):
+        registry.register_versions("app.fiber", {1: V1, 2: V2}, {1: v1_to_v2})
+    assert registry.versions("app.fiber") == [2]  # v1 was not left behind
+    registry.register_versions("app.other", {1: V1, 2: V2}, {1: v1_to_v2})
+    assert registry.upgrade_payload("app.other", 1, {"diameter": 1}) == {"diameter_um": 1.0}

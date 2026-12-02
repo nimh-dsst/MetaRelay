@@ -20,7 +20,6 @@ schema's versions, migrations, and examples, and registers them in one call.
 
 from __future__ import annotations
 
-import copy
 import json
 import math
 import re
@@ -39,7 +38,8 @@ __all__ = ["Migration", "SchemaRegistry", "SchemaSpec", "default_registry", "reg
 Migration = Callable[[dict[str, Any]], dict[str, Any]]
 """Turns a payload in normal form at version N into a payload for version N+1.
 
-It gets a copy, so it may change its argument and return it.
+The payload is a new dict, made for this call, so a migration may change it
+and return it.
 """
 
 SCHEMA_ID_PATTERN = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$")
@@ -77,11 +77,7 @@ class SchemaRegistry:
           ``serialization_alias`` on its own would save a record that can't
           be read back.
         """
-        if not SCHEMA_ID_PATTERN.fullmatch(schema_id):
-            raise ConfigurationError(
-                f"Schema ID {schema_id!r} must be lowercase dotted names, "
-                "for example 'fiber_photometry.implant'."
-            )
+        check_schema_id(schema_id)
         if version < 1:
             raise ConfigurationError(f"Schema version must be 1 or higher, not {version}.")
         _check_schema_model(model)
@@ -104,6 +100,26 @@ class SchemaRegistry:
         if spec is None:
             raise ValidationError(f"Schema {schema_id} v{version} is not registered.")
         return spec
+
+    def register_versions(
+        self,
+        schema_id: str,
+        models: Mapping[int, type[pydantic.BaseModel]],
+        migrations: Mapping[int, Migration],
+    ) -> None:
+        """Register several versions of a schema and their migrations, all or nothing.
+
+        Each is checked as ``register`` and ``register_migration`` check it.
+        If any fails, the registry is left as it was.
+        """
+        staged = SchemaRegistry()
+        staged._specs = dict(self._specs)
+        staged._migrations = dict(self._migrations)
+        for version, model in sorted(models.items()):
+            staged.register(schema_id, version, model)
+        for version, migrate in sorted(migrations.items()):
+            staged.register_migration(schema_id, version, migrate)
+        self._specs, self._migrations = staged._specs, staged._migrations
 
     def versions(self, schema_id: str) -> list[int]:
         """The registered versions of ``schema_id``, oldest first.
@@ -174,7 +190,7 @@ class SchemaRegistry:
                     f"No migration is registered from {schema_id} v{step} to v{step + 1}."
                 )
             try:
-                migrated = migrate(copy.deepcopy(current))
+                migrated = migrate(current)
             except Exception as error:  # a migration can fail in any way
                 raise ValidationError(
                     f"Migrating {schema_id} from v{step} to v{step + 1} failed: "
@@ -192,8 +208,10 @@ class SchemaRegistry:
     def json_schema(self, schema_id: str, version: int) -> dict[str, Any]:
         """The JSON Schema of the payload, for consumers that don't run Python.
 
-        Describes what ``validate_payload`` accepts. The extra
-        ``x-metarelay`` keyword names the schema ID and version.
+        Describes the payload as the model reads it, by the names it saves.
+        A validator written in Python can be stricter than the JSON Schema
+        says. The extra ``x-metarelay`` keyword names the schema ID and
+        version.
         """
         model = self.get(schema_id, version).model
         exported = model.model_json_schema(by_alias=True, mode="validation")
@@ -264,6 +282,15 @@ class SchemaRegistry:
                 "would change on every sync. Check the schema's custom serializers."
             )
         return normal
+
+
+def check_schema_id(schema_id: str) -> None:
+    """Raise ``ConfigurationError`` unless ``schema_id`` is lowercase dotted names."""
+    if not SCHEMA_ID_PATTERN.fullmatch(schema_id):
+        raise ConfigurationError(
+            f"Schema ID {schema_id!r} must be lowercase dotted names, "
+            "for example 'fiber_photometry.implant'."
+        )
 
 
 def _check_schema_model(model: type[pydantic.BaseModel]) -> None:

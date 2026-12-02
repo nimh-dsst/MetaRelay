@@ -30,7 +30,7 @@ import pydantic
 
 from metarelay.core import registry as registry_module
 from metarelay.core.errors import ConfigurationError
-from metarelay.core.registry import SCHEMA_ID_PATTERN, Migration, SchemaRegistry
+from metarelay.core.registry import Migration, SchemaRegistry, check_schema_id
 
 __all__ = ["NWB_EXTRA_MESSAGE", "NdxTarget", "SchemaDefinition", "register_definition"]
 
@@ -77,11 +77,7 @@ class SchemaDefinition:
 
     def __post_init__(self) -> None:
         name = self.schema_id
-        if not SCHEMA_ID_PATTERN.fullmatch(name):
-            raise ConfigurationError(
-                f"Schema ID {name!r} must be lowercase dotted names, "
-                "for example 'fiber_photometry.implant'."
-            )
+        check_schema_id(name)
         versions = sorted(self.models)
         if not versions:
             raise ConfigurationError(f"Schema {name} has no versions.")
@@ -141,6 +137,12 @@ class SchemaDefinition:
         try:
             module = importlib.import_module(module_name)
         except ModuleNotFoundError as error:
+            if error.name and (module_name + ".").startswith(error.name + "."):
+                # The builder's own module, or a package it is in, is missing:
+                # a wrong to_nwb path, not a missing extra.
+                raise ConfigurationError(
+                    f"Schema {self.schema_id} to_nwb names {module_name}, which does not exist."
+                ) from None
             raise ConfigurationError(
                 f"Building NWB from {self.schema_id} needs {error.name}, which is not "
                 f"installed. {NWB_EXTRA_MESSAGE}"
@@ -154,13 +156,11 @@ class SchemaDefinition:
 def register_definition(
     definition: SchemaDefinition, registry: SchemaRegistry | None = None
 ) -> None:
-    """Register every version and migration of ``definition``.
+    """Register every version and migration of ``definition``, all or nothing.
 
     Uses the default registry unless given another. Registering the same
-    definition twice is a no-op.
+    definition twice is a no-op. If any version clashes with one already
+    registered, nothing is registered and ``ConfigurationError`` says why.
     """
     registry = registry_module.default_registry if registry is None else registry
-    for version, model in sorted(definition.models.items()):
-        registry.register(definition.schema_id, version, model)
-    for version, migrate in sorted(definition.migrations.items()):
-        registry.register_migration(definition.schema_id, version, migrate)
+    registry.register_versions(definition.schema_id, definition.models, definition.migrations)
