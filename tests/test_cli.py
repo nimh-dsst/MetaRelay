@@ -344,10 +344,17 @@ def test_ls_prints_a_duplicate_name_warning_every_time(monkeypatch, capsys) -> N
     class WarningSession(MemorySession):
         def list_containers(self, parent=ROOT):
             warnings.warn("Two notebooks share a name.", DuplicateNameWarning, stacklevel=2)
+            warnings.warn("Something else.", UserWarning, stacklevel=2)
             return super().list_containers(parent)
 
     session = WarningSession()
     monkeypatch.setattr("metarelay.cli.connect", lambda uri: session)
     for _ in range(2):  # Python shows a warning once per place by default; the CLI every time
-        assert main(["ls", "memory://test"]) == 0
+        with warnings.catch_warnings(record=True) as other:
+            # Even when the caller's filters would hide it.
+            warnings.simplefilter("always")
+            warnings.simplefilter("ignore", DuplicateNameWarning)
+            assert main(["ls", "memory://test"]) == 0
         assert capsys.readouterr().err == "metarelay: warning: Two notebooks share a name.\n"
+        # Other warnings go on to Python's own handling.
+        assert [(w.category, str(w.message)) for w in other] == [(UserWarning, "Something else.")]
