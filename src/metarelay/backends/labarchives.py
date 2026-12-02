@@ -26,8 +26,17 @@ How a ``LogicalPath`` maps onto LabArchives
       records (``write_record``, ``read_record``, ``list_records``,
       ``write_file``) use the page and container operations use the folder,
       as Chronoxiv does. A page can't contain anything, so creating a
-      container inside one raises ``ValidationError``. Two folders (or two
-      pages) with the same name are ambiguous: ``ConflictError``.
+      container inside one raises ``ValidationError``.
+    - LabArchives lets two notebooks, or two folders or two pages in one
+      place, share a name (new notebooks are all "My Notebook"). MetaRelay
+      never renames them. Instead a name can carry the LabArchives ID, as
+      ``<name> (<ID>)``: ``My Notebook (<nbid>)`` for a notebook,
+      ``M1 (<tree ID>)`` for a folder or page. Listings show shared names
+      that way and warn with ``DuplicateNameWarning``; names nothing else
+      shares are listed as they are. A plain name that matches more than one
+      is ambiguous: ``ConflictError``, naming the ``<name> (<ID>)`` forms to
+      use. A node literally named ``X (123)`` is still found by that name
+      first. ``_named`` and ``_listed`` own this rule.
     - Records and files in a page go on that page. Records in a folder (or a
       notebook) go on a page named ``MetaRelay records`` inside it, and files
       (``write_file``) on a page named ``MetaRelay files``. Those two pages
@@ -69,8 +78,11 @@ import contextlib
 import hashlib
 import mimetypes
 import os
+import re
 import unicodedata
-from collections.abc import Iterator, Mapping
+import warnings
+from collections import Counter
+from collections.abc import Iterable, Iterator, Mapping
 from io import BytesIO
 from typing import Any
 from urllib.parse import urlsplit
@@ -92,6 +104,7 @@ from metarelay.core.errors import (
     BackendUnavailableError,
     ConfigurationError,
     ConflictError,
+    DuplicateNameWarning,
     MetaRelayError,
     NotFoundError,
     PermissionDeniedError,
@@ -282,6 +295,63 @@ def _same_name(stored: str, wanted: str) -> bool:
     return unicodedata.normalize("NFC", stored) == unicodedata.normalize("NFC", wanted)
 
 
+# "<name> (<ID>)". IDs have no spaces or parentheses; the name can have both.
+_NAME_WITH_ID = re.compile(r"(?P<name>.+) \((?P<id>[^()\s]+)\)")
+
+
+def _with_id(node: Any) -> str:
+    """``node``'s name with its LabArchives ID appended: ``<name> (<ID>)``."""
+    return f"{node.name} ({node.id})"
+
+
+def _name_key(node: Any) -> tuple[bool, str]:
+    """What makes two siblings share a name: the same kind and the same name.
+
+    A folder and a page with one name don't clash (records use the page,
+    container operations the folder), so they keep their plain names.
+    """
+    return node.is_dir(), unicodedata.normalize("NFC", node.name)
+
+
+def _named(nodes: Iterable[Any], wanted: str) -> list[Any]:
+    """The notebooks, folders, or pages among ``nodes`` that ``wanted`` names.
+
+    ``wanted`` is a name, or ``<name> (<ID>)`` for the one with that name and
+    ID. A node literally named ``wanted`` comes first, so a page someone
+    called ``Run (2)`` is still found by that name.
+    """
+    nodes = list(nodes)
+    exact = [node for node in nodes if _same_name(node.name, wanted)]
+    match = _NAME_WITH_ID.fullmatch(wanted)
+    if exact or match is None:
+        return exact
+    return [
+        node for node in nodes if node.id == match["id"] and _same_name(node.name, match["name"])
+    ]
+
+
+def _listed(nodes: Iterable[Any]) -> list[tuple[str, Any]]:
+    """Each node with the name MetaRelay lists it under.
+
+    A name that siblings of the same kind share gets each one's ID appended
+    (``_with_id``), so every listed name finds exactly one node through
+    ``_named``. Names MetaRelay can't address are left out.
+    """
+    nodes = list(nodes)
+    shared = Counter(_name_key(node) for node in nodes)
+    listed = [
+        (_with_id(node) if shared[_name_key(node)] > 1 else node.name, node) for node in nodes
+    ]
+    return [(name, node) for name, node in listed if _addressable(name)]
+
+
+def _ambiguous(matches: list[Any], kind: str, wanted: str, where: str) -> ConflictError:
+    """The error for a plain name that more than one notebook, folder, or page has."""
+    names = [repr(_with_id(node)) for node in matches]
+    choices = " or ".join(names) if len(names) == 2 else ", ".join(names[:-1]) + f", or {names[-1]}"
+    return ConflictError(f"{where} {len(matches)} {kind}s named {wanted!r}. Use {choices}.")
+
+
 def _container(path: LogicalPath, node: Any) -> Container:
     return Container(path=path, native_id=node.id, holds_records=not node.is_dir())
 
@@ -323,19 +393,31 @@ class LabArchivesSession:
     def list_containers(self, parent: LogicalPath = ROOT) -> list[Container]:
         with _labarchives_errors(f"list {self._describe(parent)}"):
             if parent == ROOT:
-                return [
-                    Container(path=LogicalPath((notebook.name,)), native_id=notebook.id)
-                    for notebook in self._user.notebooks.all_values()
-                    if _addressable(notebook.name)
+                listed = _listed(self._user.notebooks.all_values())
+                containers = [
+                    Container(path=LogicalPath((name,)), native_id=notebook.id)
+                    for name, notebook in listed
                 ]
-            _, node = self._walk(parent, create=False)
-            if not node.is_dir():
-                return []
-            return [
-                _container(parent / child.name, child)
-                for child in node.children
-                if _is_container(child) and _addressable(child.name)
-            ]
+                shared = "More than one of your notebooks has the same name"
+            else:
+                _, node = self._walk(parent, create=False)
+                if not node.is_dir():
+                    return []
+                listed = _listed(child for child in node.children if _is_container(child))
+                containers = [_container(parent / name, child) for name, child in listed]
+                shared = (
+                    f"More than one folder or page in {self._describe(parent)} has the same name"
+                )
+        with_ids = [repr(name) for name, node in listed if name != node.name]
+        if with_ids:
+            warnings.warn(
+                f"{shared}, so MetaRelay lists them with their LabArchives IDs: "
+                f"{', '.join(with_ids)}. Use these names to address them. "
+                "Nothing was renamed in LabArchives.",
+                DuplicateNameWarning,
+                stacklevel=2,
+            )
+        return containers
 
     def ensure_container(self, path: LogicalPath, *, holds_records: bool = False) -> Container:
         if path == ROOT:
@@ -527,14 +609,9 @@ class LabArchivesSession:
         notebook since.
         """
         notebook_name, *names = path.parts
-        notebooks = [
-            nb for nb in self._user.notebooks.all_values() if _same_name(nb.name, notebook_name)
-        ]
+        notebooks = _named(self._user.notebooks.all_values(), notebook_name)
         if len(notebooks) > 1:
-            raise ConflictError(
-                f"You have more than one notebook named {notebook_name!r}. "
-                "Rename one in LabArchives first."
-            )
+            raise _ambiguous(notebooks, "notebook", notebook_name, "You have")
         if not notebooks:
             raise NotFoundError(
                 f"No notebook named {notebook_name!r}. Create it in LabArchives first; "
@@ -547,7 +624,7 @@ class LabArchivesSession:
         for depth, name in enumerate(names, start=2):
             here = LogicalPath(path.parts[:depth])
             last = depth == len(path.parts)
-            named = [child for child in node.children if _same_name(child.name, name)]
+            named = _named(node.children, name)
             dirs = [child for child in named if child.is_dir()]
             pages = [child for child in named if _is_container(child) and not child.is_dir()]
             # Middle names can only be folders. For the last name, records use a
@@ -555,10 +632,7 @@ class LabArchivesSession:
             use_pages = bool(pages) and (not dirs or (last and prefer_page))
             matches, kind = (pages, "page") if use_pages else (dirs, "folder")
             if len(matches) > 1:
-                raise ConflictError(
-                    f"{str(here.parent)!r} has more than one {kind} named {name!r}. "
-                    "Rename one in LabArchives first."
-                )
+                raise _ambiguous(matches, kind, name, f"{str(here.parent)!r} has")
             if matches and (last or not use_pages):
                 node = matches[0]
             elif matches:

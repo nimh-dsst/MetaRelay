@@ -9,6 +9,8 @@ import hashlib
 import json
 import urllib.error
 import urllib.request
+import warnings
+from contextlib import closing
 from http import HTTPStatus
 from urllib.parse import parse_qsl, urlsplit
 
@@ -21,6 +23,7 @@ from metarelay import (
     ConfigurationError,
     ConflictError,
     Container,
+    DuplicateNameWarning,
     LogicalPath,
     NotFoundError,
     PermissionDeniedError,
@@ -75,6 +78,13 @@ def login(base_url: str, **overrides) -> LabArchivesSession:
     config = config_for(base_url, **overrides)
     challenge = begin_login(uri_for(base_url), CALLBACK, config)
     return complete_login(challenge, follow_login(challenge.auth_url), config)
+
+
+def only_notebook_id(base_url: str) -> str:
+    """The ID of the user's one notebook, read before a test adds another."""
+    with closing(login(base_url)) as session:
+        [notebook] = session.list_containers(ROOT)
+        return notebook.native_id
 
 
 @pytest.fixture
@@ -329,19 +339,143 @@ def test_a_folder_and_a_page_with_the_same_name(
     assert not any(node.name == RECORDS_PAGE for node in fake._nodes.values())
 
 
-def test_two_pages_or_folders_with_the_same_name_are_ambiguous(
+def test_a_shared_name_is_ambiguous_and_the_error_names_each_one_by_id(
+    session: LabArchivesSession, fake: FakeLabArchives, base_url: str, make_record
+) -> None:
+    study = session.list_containers(LogicalPath((NOTEBOOK,)))[0]
+    notebook_id = session.list_containers(ROOT)[0].native_id
+    a, b = (fake.add_node(notebook_id, study.native_id, "M1", is_page=True) for _ in range(2))
+    with pytest.raises(ConflictError) as caught:
+        session.write_record(STUDY / "M1", make_record())
+    assert str(caught.value) == (
+        f"'Lab Notebook/Study' has 2 pages named 'M1'. Use 'M1 ({a})' or 'M1 ({b})'."
+    )
+
+    second_study = fake.add_node(notebook_id, "0", "Study", is_page=False)
+    with pytest.raises(ConflictError) as caught:
+        session.list_containers(STUDY)
+    assert str(caught.value) == (
+        "'Lab Notebook' has 2 folders named 'Study'. "
+        f"Use 'Study ({study.native_id})' or 'Study ({second_study})'."
+    )
+
+    nbids = [notebook_id, *(fake.add_notebook(EMAIL, NOTEBOOK) for _ in range(2))]
+    with closing(login(base_url)) as fresh, pytest.raises(ConflictError) as caught:
+        fresh.list_containers(LogicalPath((NOTEBOOK,)))
+    message = str(caught.value)
+    assert message.startswith(f"You have 3 notebooks named {NOTEBOOK!r}. Use '")
+    assert "', or '" in message and "Rename" not in message
+    assert all(f"'{NOTEBOOK} ({nbid})'" in message for nbid in nbids)
+
+
+def test_notebooks_with_the_same_name_are_found_by_id(
+    request: pytest.FixtureRequest, fake: FakeLabArchives, base_url: str, make_record
+) -> None:
+    first = only_notebook_id(base_url)
+    second = fake.add_notebook(EMAIL, NOTEBOOK)
+    session = login(base_url)
+    request.addfinalizer(session.close)
+    path = LogicalPath((f"{NOTEBOOK} ({second})", "Study"))
+
+    folder = session.ensure_container(path)
+    record = make_record()
+    receipt = session.write_record(path, record)
+    assert fake._nodes[folder.native_id].notebook_id == second
+    assert receipt.backend_ids["notebook_id"] == second
+    assert session.read_record(path, "fiber-1").record == record
+    with pytest.raises(NotFoundError):  # the other one is untouched
+        session.list_containers(LogicalPath((f"{NOTEBOOK} ({first})", "Study")))
+    with pytest.raises(NotFoundError, match="No notebook"):  # the name and the ID must agree
+        session.list_containers(LogicalPath((f"Other ({second})",)))
+
+
+def test_folders_and_pages_with_the_same_name_are_found_by_id(
     session: LabArchivesSession, fake: FakeLabArchives, make_record
 ) -> None:
     study = session.list_containers(LogicalPath((NOTEBOOK,)))[0]
     notebook_id = session.list_containers(ROOT)[0].native_id
-    for _ in range(2):
-        fake.add_node(notebook_id, study.native_id, "M1", is_page=True)
-    with pytest.raises(ConflictError, match="more than one page"):
-        session.write_record(STUDY / "M1", make_record())
+    cohorts = [fake.add_node(notebook_id, study.native_id, "Cohort", is_page=False) for _ in "ab"]
+    pages = [fake.add_node(notebook_id, cohorts[1], "M1", is_page=True) for _ in "ab"]
 
-    fake.add_node(notebook_id, "0", "Study", is_page=False)
-    with pytest.raises(ConflictError, match="Study"):
-        session.list_containers(STUDY)
+    cohort = STUDY / f"Cohort ({cohorts[1]})"
+    made = session.ensure_container(cohort / "Session 1")
+    assert fake._nodes[made.native_id].parent_id == cohorts[1]
+    receipt = session.write_record(cohort / f"M1 ({pages[1]})", make_record())
+    assert receipt.backend_ids["page_id"] == pages[1]
+    assert receipt.container.path == cohort / f"M1 ({pages[1]})"
+    assert session.list_records(cohort / f"M1 ({pages[0]})") == []
+
+
+def test_a_name_that_looks_like_name_and_id_is_found_by_that_name_first(
+    session: LabArchivesSession, fake: FakeLabArchives, make_record
+) -> None:
+    study = session.list_containers(LogicalPath((NOTEBOOK,)))[0]
+    notebook_id = session.list_containers(ROOT)[0].native_id
+    run = fake.add_node(notebook_id, study.native_id, "Run", is_page=True)
+    literal = fake.add_node(notebook_id, study.native_id, f"Run ({run})", is_page=True)
+
+    receipt = session.write_record(STUDY / f"Run ({run})", make_record())
+    assert receipt.backend_ids["page_id"] == literal
+
+
+def test_listings_add_the_id_to_shared_names_only_and_warn(
+    request: pytest.FixtureRequest, fake: FakeLabArchives, base_url: str
+) -> None:
+    first = only_notebook_id(base_url)
+    second = fake.add_notebook(EMAIL, NOTEBOOK)
+    fake.add_notebook(EMAIL, "Other")
+    session = login(base_url)
+    request.addfinalizer(session.close)
+    with pytest.warns(DuplicateNameWarning) as caught:
+        notebooks = session.list_containers(ROOT)
+    names = [c.name for c in notebooks]
+    assert sorted(names) == [f"{NOTEBOOK} ({first})", f"{NOTEBOOK} ({second})", "Other"]
+    shared = ", ".join(repr(name) for name in names if name != "Other")
+    assert [str(w.message) for w in caught] == [
+        "More than one of your notebooks has the same name, so MetaRelay lists them with "
+        f"their LabArchives IDs: {shared}. Use these names to address them. "
+        "Nothing was renamed in LabArchives."
+    ]
+
+    top = LogicalPath((f"{NOTEBOOK} ({first})",))
+    session.ensure_container(top / "Equipment")
+    fake.add_node(first, "0", "Equipment", is_page=True)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # a folder and a page may share a name: no warning
+        assert [c.name for c in session.list_containers(top)] == ["Equipment", "Equipment"]
+
+    m1 = [fake.add_node(first, "0", "M1", is_page=True) for _ in "ab"]
+    with pytest.warns(DuplicateNameWarning, match="folder or page in 'Lab Notebook"):
+        listed = session.list_containers(top)
+    assert [c.name for c in listed] == ["Equipment", "Equipment", f"M1 ({m1[0]})", f"M1 ({m1[1]})"]
+
+
+def test_every_listed_name_finds_what_was_listed(
+    request: pytest.FixtureRequest, fake: FakeLabArchives, base_url: str, make_record
+) -> None:
+    first = only_notebook_id(base_url)
+    fake.add_notebook(EMAIL, NOTEBOOK)
+    folders = [fake.add_node(first, "0", "Cohort", is_page=False) for _ in "ab"]
+    for folder in folders:
+        fake.add_node(first, folder, "M1", is_page=True)
+        fake.add_node(first, folder, "M1", is_page=True)
+    session = login(base_url)
+    request.addfinalizer(session.close)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DuplicateNameWarning)
+        pending, seen = list(session.list_containers(ROOT)), 0
+        while pending:
+            container = pending.pop()
+            seen += 1
+            again = session.ensure_container(container.path, holds_records=container.holds_records)
+            assert again.native_id == container.native_id
+            if container.holds_records:
+                receipt = session.write_record(container.path, make_record())
+                assert receipt.backend_ids["page_id"] == container.native_id
+            else:
+                pending += session.list_containers(container.path)
+    assert seen == 2 + 2 + 4  # both notebooks, both folders, all four pages
 
 
 @pytest.mark.parametrize("name", [RECORDS_PAGE, FILES_PAGE])

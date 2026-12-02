@@ -102,8 +102,42 @@ Listings mark pages with `Container.holds_records`.
 
 If a folder and a page in the same place share a name (a cohort folder named
 `Equipment` next to the `Equipment` page, say), records use the page and
-container operations use the folder. Two folders, or two pages, with the
-same name are ambiguous and raise `ConflictError`; rename one.
+container operations use the folder.
+
+### Notebooks, folders, and pages with the same name
+
+LabArchives lets two notebooks share a name, and two folders or two pages in
+the same place. It is common: LabArchives names new notebooks `My Notebook`.
+MetaRelay never renames anything in LabArchives. Instead, a name in a path
+can carry the LabArchives ID, written `<name> (<ID>)`: the notebook ID for a
+notebook, the tree ID for a folder or page.
+
+- `list_containers` lists a shared name as `<name> (<ID>)`, once per
+  notebook, folder, or page, and warns with `DuplicateNameWarning`. Names
+  nothing else shares are listed as they are. Every listed name works as a
+  path name, so `container.path` from a listing finds that container.
+- A plain name that more than one notebook (or folder, or page) has raises
+  `ConflictError`, which names the ones to use instead:
+  `You have 2 notebooks named 'My Notebook'. Use 'My Notebook (<ID 1>)' or 'My Notebook (<ID 2>)'.`
+- A folder and a page with the same name don't count: they keep their plain
+  name, as above.
+- A notebook, folder, or page literally named `Run (2)` is found by that
+  name first. The ID form is tried only when nothing has the exact name.
+- `ensure_container` creates a missing name as written, so a mistyped ID
+  makes a folder named, say, `Cohort (typo)`.
+
+To show the warning to a user:
+
+```python
+import warnings
+
+from metarelay import DuplicateNameWarning
+
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always", DuplicateNameWarning)
+    notebooks = session.list_containers(ROOT)
+notes = [str(w.message) for w in caught if issubclass(w.category, DuplicateNameWarning)]
+```
 
 The `MetaRelay records` and `MetaRelay files` pages belong to their folder,
 so they aren't listed as containers and can't be created with
