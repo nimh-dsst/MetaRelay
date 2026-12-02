@@ -111,6 +111,38 @@ class TestPreviewEdits:
             is WriteAction.WRITE
         )
 
+    @pytest.mark.parametrize("prior", [receipt(preview_checksum="p1"), None])
+    def test_a_changed_record_says_its_preview_was_also_edited(self, prior) -> None:
+        # Someone changed the JSON and also the preview by hand. The stored
+        # record doesn't hold the preview edit, so the caller must not just
+        # load it.
+        with pytest.raises(ConflictError, match="also edited by hand") as raised:
+            decide(remote=OTHER, prior=prior, remote_preview="p2", written_preview_checksum="p1")
+        assert raised.value.preview_edited
+        assert raised.value.preview_diff is None
+
+    def test_a_changed_record_with_its_own_preview_is_not_a_hand_edit(self) -> None:
+        # Another writer updated both: the preview is the one MetaRelay wrote.
+        with pytest.raises(ConflictError, match="changed at the destination") as raised:
+            decide(
+                remote=OTHER,
+                prior=receipt(preview_checksum="p1"),
+                remote_preview="p2",
+                written_preview_checksum="p2",
+            )
+        assert not raised.value.preview_edited
+        assert "edited by hand" not in str(raised.value)
+
+    def test_a_changed_record_in_an_edited_entry_says_so(self) -> None:
+        with pytest.raises(ConflictError, match="also edited by hand") as raised:
+            decide(remote=OTHER, prior=receipt(), entry_edited=True)
+        assert raised.value.preview_edited
+
+    def test_without_the_written_checksum_it_cant_tell(self) -> None:
+        with pytest.raises(ConflictError) as raised:
+            decide(remote=OTHER, prior=receipt(preview_checksum="p1"), remote_preview="p2")
+        assert not raised.value.preview_edited
+
 
 @pytest.mark.parametrize("mode", ["create", "upsert", "force"])
 def test_mode_as_a_string_acts_like_the_enum(mode: str) -> None:
@@ -155,10 +187,12 @@ def test_a_preview_edit_conflict_carries_the_diff() -> None:
             preview_diff=lambda: diff,
         )
     assert raised.value.preview_diff is diff
+    assert raised.value.preview_edited
     # A conflict over the record itself carries no diff.
     with pytest.raises(ConflictError) as raised:
         decide(remote=OTHER, prior=receipt())
     assert raised.value.preview_diff is None
+    assert not raised.value.preview_edited
 
 
 def test_a_failing_diff_still_raises_the_conflict() -> None:
@@ -175,6 +209,8 @@ def test_a_failing_diff_still_raises_the_conflict() -> None:
             preview_diff=broken,
         )
     assert raised.value.preview_diff is None
+    # The caller can still tell the preview was edited.
+    assert raised.value.preview_edited
 
 
 # Accepting notebook edits

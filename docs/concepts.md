@@ -54,6 +54,14 @@ your receipt. MetaRelay never picks a winner. Show the person both versions
   `mode=WriteMode.FORCE`. Your record now holds both.
 - **Keep yours:** write it with `mode=WriteMode.FORCE`.
 
+`read_record` returns the stored record (the JSON), not the preview. If the
+preview was also edited by hand, the stored record doesn't hold that edit,
+and using it as "their version" drops the edit without a word.
+`error.preview_edited` is `True` in that case, even when the conflict is
+about the record itself or MetaRelay can't list the edit (`preview_diff` is
+`None`). Before offering their stored version, check it, and send the person
+to the preview instead.
+
 The [quickstart](quickstart.md#from-python) wraps this in a `write()` helper
 that stops on a conflict unless the person already chose to replace the
 change.

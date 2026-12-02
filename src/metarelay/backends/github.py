@@ -553,6 +553,7 @@ class GitHubSession:
                 else None,
                 prior_receipt=prior_receipt,
                 remote_preview_checksum=remote_preview_sum,
+                written_preview_checksum=written_preview,
                 preview_diff=lambda: stored_preview_diff(
                     remote_bytes,
                     remote_preview.decode(errors="replace") if remote_preview is not None else None,
