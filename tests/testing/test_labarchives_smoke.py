@@ -153,6 +153,31 @@ def test_smoke_needs_an_existing_notebook(base_url: str, capsys) -> None:
     assert "Nope" in capsys.readouterr().err
 
 
+def test_smoke_works_when_two_notebooks_share_the_name(monkeypatch, capsys) -> None:
+    fake = FakeLabArchives(akid=AKID, akpass=AKPASS)
+    fake.add_user(EMAIL, auth_code=CODE, notebooks=["Lab Notebook", "Lab Notebook"])
+    first, second = fake._users[EMAIL].notebook_ids
+    with serve_fake(fake) as url:
+        monkeypatch.setenv("METARELAY_LABARCHIVES_AKID", AKID)
+        monkeypatch.setenv("METARELAY_LABARCHIVES_AKPASS", AKPASS)
+        monkeypatch.setenv("METARELAY_LABARCHIVES_API_URL", url)
+        uri = "labarchives://" + url.removeprefix("http://")
+        assert main(["--uri", uri, "--notebook", "Lab Notebook", "--auto-login"]) == 1
+        choices = {
+            f"'Lab Notebook (nbid {a})' or 'Lab Notebook (nbid {b})'"
+            for a, b in ((first, second), (second, first))
+        }
+        assert capsys.readouterr().err in {
+            "Smoke test failed: You have 2 notebooks named 'Lab Notebook'. "
+            f"Use {either}, or rename one in LabArchives.\n"
+            for either in choices
+        }
+        notebook = f"Lab Notebook (nbid {second})"
+        assert main(["--uri", uri, "--notebook", notebook, "--auto-login"]) == 0
+    assert "All smoke checks passed" in capsys.readouterr().out
+    assert {node.notebook_id for node in fake._nodes.values()} == {second}
+
+
 def test_smoke_reports_a_failed_login(base_url: str, monkeypatch, capsys) -> None:
     monkeypatch.setenv("METARELAY_LABARCHIVES_AKPASS", "wrong")
     assert run_smoke(base_url) == 1

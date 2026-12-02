@@ -77,7 +77,7 @@ class ConflictError(MetaRelayError):
     Also raised, by reads as well as writes, when a name at the destination is
     ambiguous (two LabArchives folders with the same name, for example), since
     MetaRelay can't tell which one is meant. The message says how to name the
-    one you mean, such as LabArchives' ``<name> (<ID>)``.
+    one you mean, such as LabArchives' ``<name> (id <ID>)``.
 
     When the conflict is a direct edit to the readable preview (D7),
     ``preview_diff`` lists what changed, so the caller can show it and let a
@@ -105,7 +105,9 @@ class DuplicateNameWarning(UserWarning):
     """A listing found siblings with the same name and told them apart.
 
     LabArchives, for one, lets two notebooks share a name. Its listing then
-    shows each as ``<name> (<ID>)``, a name MetaRelay also accepts in paths,
+    shows each as ``<name> (nbid <ID>)``, a name MetaRelay also accepts in paths,
     and warns with this class. Nothing is renamed at the destination. Catch it
-    with ``warnings.catch_warnings(record=True)`` to show it to a user.
+    with ``warnings.catch_warnings(record=True)`` to show it to a user, and
+    ``warnings.simplefilter("always", DuplicateNameWarning)`` to see it on
+    every call: Python's default filter shows a warning once per place.
     """

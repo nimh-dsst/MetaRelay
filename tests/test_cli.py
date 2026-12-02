@@ -2,11 +2,14 @@ import json
 import os
 import subprocess
 import sys
+import warnings
 from pathlib import Path
 
 import pytest
 
+from metarelay import ROOT, DuplicateNameWarning
 from metarelay.cli import main
+from metarelay.testing import MemorySession
 
 
 @pytest.fixture
@@ -335,3 +338,16 @@ def test_accept_edits_refuses_changes_it_cant_list(
 def test_accept_edits_is_for_upsert_only(dest: str, record_file) -> None:
     with pytest.raises(SystemExit):
         main(["write", dest, "Study", record_file(), "--mode", "force", "--accept-edits"])
+
+
+def test_ls_prints_a_duplicate_name_warning_every_time(monkeypatch, capsys) -> None:
+    class WarningSession(MemorySession):
+        def list_containers(self, parent=ROOT):
+            warnings.warn("Two notebooks share a name.", DuplicateNameWarning, stacklevel=2)
+            return super().list_containers(parent)
+
+    session = WarningSession()
+    monkeypatch.setattr("metarelay.cli.connect", lambda uri: session)
+    for _ in range(2):  # Python shows a warning once per place by default; the CLI every time
+        assert main(["ls", "memory://test"]) == 0
+        assert capsys.readouterr().err == "metarelay: warning: Two notebooks share a name.\n"

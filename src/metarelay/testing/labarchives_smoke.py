@@ -41,6 +41,7 @@ import hashlib
 import sys
 import urllib.error
 import urllib.request
+import warnings
 from collections.abc import Callable, Iterator, Sequence
 from datetime import datetime
 from pathlib import Path
@@ -59,7 +60,13 @@ from metarelay.backends.labarchives import (
 from metarelay.core import registry as registry_module
 from metarelay.core.backend import begin_login, complete_login
 from metarelay.core.conflict import accept_edits
-from metarelay.core.errors import ConflictError, MetaRelayError, ValidationError
+from metarelay.core.errors import (
+    ConflictError,
+    DuplicateNameWarning,
+    MetaRelayError,
+    NotFoundError,
+    ValidationError,
+)
 from metarelay.core.path import ROOT, LogicalPath
 from metarelay.core.receipt import Receipt
 from metarelay.core.record import Record
@@ -115,13 +122,20 @@ def run_smoke(
     """
     registry_module.default_registry.register(SMOKE_SCHEMA_ID, 1, SmokePayload)
 
-    notebooks = {c.name: c for c in session.list_containers(ROOT)}
-    if notebook not in notebooks:
+    # The same lookup as any path, so "My Notebook (nbid <ID>)" picks one of
+    # two notebooks named "My Notebook", and the plain name of either is a
+    # ConflictError that names both.
+    try:
+        found = session.ensure_container(LogicalPath((notebook,)))  # never creates a notebook
+    except NotFoundError:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DuplicateNameWarning)
+            names = sorted(c.name for c in session.list_containers(ROOT))
         raise SmokeFailure(
-            f"No notebook named {notebook!r}. Your notebooks: {', '.join(sorted(notebooks))}."
-        )
+            f"No notebook named {notebook!r}. Your notebooks: {', '.join(names)}."
+        ) from None
     say(f"ok   found notebook {notebook!r}")
-    _probe_missing_folder(session, notebooks[notebook].native_id, say)
+    _probe_missing_folder(session, found.native_id, say)
 
     run = datetime.now().strftime("run %Y-%m-%d %H.%M.%S")
     folder = LogicalPath((notebook, SMOKE_FOLDER, run))
@@ -341,7 +355,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         description="Check the LabArchives backend against a real (or fake) LabArchives.",
     )
     parser.add_argument("--uri", default="labarchives://api.labarchives.com")
-    parser.add_argument("--notebook", required=True, help="an existing notebook to write into")
+    parser.add_argument(
+        "--notebook",
+        required=True,
+        help="an existing notebook to write into; if two share its name, 'Name (nbid <ID>)'",
+    )
     parser.add_argument("--callback-url", default="http://localhost:8089/callback")
     parser.add_argument("--record", type=Path, help="save the traffic to this cassette file")
     parser.add_argument(

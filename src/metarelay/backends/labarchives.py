@@ -29,17 +29,21 @@ How a ``LogicalPath`` maps onto LabArchives
       container inside one raises ``ValidationError``.
     - LabArchives lets two notebooks, or two folders or two pages in one
       place, share a name (new notebooks are all "My Notebook"). MetaRelay
-      never renames them. Instead a name can carry the LabArchives ID, as
-      ``<name> (<ID>)``: ``My Notebook (<nbid>)`` for a notebook,
-      ``M1 (<tree ID>)`` for a folder or page. Listings show shared names
-      that way and warn with ``DuplicateNameWarning``; names nothing else
-      shares are listed as they are. A plain name that matches more than one
-      is ambiguous: ``ConflictError``, naming the ``<name> (<ID>)`` forms to
-      use. A node literally named ``X (123)`` is still found by that name
-      first. ``<name> (<ID>)`` with a ``<name>`` that exists but no such ID
-      is a mistyped ID: ``NotFoundError`` naming the IDs there are, and
-      ``ensure_container`` creates nothing. ``_named``, ``_unknown_id``, and
-      ``_listed`` own this rule.
+      never renames them. Instead a name can carry the LabArchives ID:
+      ``My Notebook (nbid <ID>)`` for a notebook, ``Cohort (id <tree ID>)``
+      for a folder or page. Only that form is read as an ID, so ``Run (2)``
+      is an ordinary name. The ID is percent-encoded where a path name can't
+      hold it (``/`` is ``%2F``). The ID wins: a page literally named
+      ``Run (id 7)`` is found by that name only when no page ``Run`` has ID
+      ``7``. A plain name that matches more than one is ambiguous:
+      ``ConflictError``, naming the forms to use. ``<name> (id <ID>)`` with a
+      ``<name>`` that exists but no such ID is a mistyped ID:
+      ``NotFoundError`` naming the IDs there are, and ``ensure_container``
+      creates nothing. Listings add the ID to every name that is ambiguous
+      for folders or for pages, and to a node literally named like another's
+      ID form, and warn with ``DuplicateNameWarning``; every listed name finds
+      the node listed. ``_with_id``/``_parse_id`` own the form, and
+      ``_named``, ``_unknown_id``, and ``_listed`` the rules.
     - Records and files in a page go on that page. Records in a folder (or a
       notebook) go on a page named ``MetaRelay records`` inside it, and files
       (``write_file``) on a page named ``MetaRelay files``. Those two pages
@@ -84,11 +88,11 @@ import os
 import re
 import unicodedata
 import warnings
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator, Mapping
 from io import BytesIO
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 import labapi
 import requests
@@ -295,91 +299,123 @@ def _same_name(stored: str, wanted: str) -> bool:
     ``ä`` can be stored as one character or as ``a`` plus a combining mark;
     the local backend treats both as one name, and so does this one.
     """
-    return unicodedata.normalize("NFC", stored) == unicodedata.normalize("NFC", wanted)
+    return _nfc(stored) == _nfc(wanted)
 
 
-# "<name> (<ID>)". IDs have no spaces or parentheses; the name can have both.
-_NAME_WITH_ID = re.compile(r"(?P<name>.+) \((?P<id>[^()\s]+)\)")
+def _nfc(name: str) -> str:
+    return unicodedata.normalize("NFC", name)
 
 
-def _with_id(node: Any) -> str:
-    """``node``'s name with its LabArchives ID appended: ``<name> (<ID>)``."""
-    return f"{node.name} ({node.id})"
+# A name can carry its LabArchives ID: "My Notebook (nbid <ID>)" for a notebook,
+# "Cohort (id <ID>)" for a folder or page (a tree ID). Only this form is read as
+# an ID, so "Session (2)" is an ordinary name. _with_id and _parse_id own it.
+_NOTEBOOK_ID, _TREE_ID = "nbid", "id"
+_WITH_ID = re.compile(r"(?P<name>.+) \((?P<tag>nbid|id) (?P<id>[^()\s]+)\)")
 
 
-def _name_key(node: Any) -> tuple[bool, str]:
-    """What makes two siblings share a name: the same kind and the same name.
-
-    A folder and a page with one name don't clash (records use the page,
-    container operations the folder), so they keep their plain names.
-    """
-    return node.is_dir(), unicodedata.normalize("NFC", node.name)
-
-
-def _named(nodes: Iterable[Any], wanted: str) -> list[Any]:
-    """The notebooks, folders, or pages among ``nodes`` that ``wanted`` names.
-
-    ``wanted`` is a name, or ``<name> (<ID>)`` for the one with that name and
-    ID. A node literally named ``wanted`` comes first, so a page someone
-    called ``Run (2)`` is still found by that name.
-    """
-    nodes = list(nodes)
-    exact = [node for node in nodes if _same_name(node.name, wanted)]
-    match = _NAME_WITH_ID.fullmatch(wanted)
-    if exact or match is None:
-        return exact
-    return [
-        node for node in nodes if node.id == match["id"] and _same_name(node.name, match["name"])
-    ]
-
-
-def _listed(nodes: Iterable[Any]) -> list[tuple[str, Any]]:
-    """Each node with the name MetaRelay lists it under.
-
-    A name that siblings of the same kind share gets each one's ID appended
-    (``_with_id``), so every listed name finds exactly one node through
-    ``_named``. Names MetaRelay can't address are left out.
-    """
-    nodes = list(nodes)
-    shared = Counter(_name_key(node) for node in nodes)
-    listed = [
-        (_with_id(node) if shared[_name_key(node)] > 1 else node.name, node) for node in nodes
-    ]
-    return [(name, node) for name, node in listed if _addressable(name)]
-
-
-def _choices(nodes: list[Any]) -> str:
-    """``nodes`` as ``<name> (<ID>)`` names, for an error to offer: ``'A (1)' or 'A (2)'``."""
-    names = [repr(_with_id(node)) for node in nodes]
-    if len(names) <= 2:
-        return " or ".join(names)
-    return ", ".join(names[:-1]) + f", or {names[-1]}"
-
-
-def _ambiguous(matches: list[Any], kind: str, wanted: str, where: str) -> ConflictError:
-    """The error for a plain name that more than one notebook, folder, or page has."""
-    return ConflictError(
-        f"{where} {len(matches)} {kind}s named {wanted!r}. Use {_choices(matches)}."
+def _encode_id(node_id: str) -> str:
+    """``node_id`` with ``%``, ``/``, parentheses, spaces, and control characters
+    percent-encoded, so it fits in a path name and in the marker."""
+    return "".join(
+        quote(char, safe="")
+        if char in "%/()" or char.isspace() or unicodedata.category(char) == "Cc"
+        else char
+        for char in node_id
     )
 
 
-def _unknown_id(nodes: Iterable[Any], wanted: str, kind: str, where: str) -> NotFoundError | None:
-    """The error for ``<name> (<ID>)`` when ``<name>`` exists but not with that ID.
+def _with_id(node: Any, tag: str) -> str:
+    """``node``'s name with its ID: ``Cohort (id <ID>)``, or ``(nbid <ID>)`` for a notebook."""
+    return f"{node.name} ({tag} {_encode_id(node.id)})"
+
+
+def _parse_id(wanted: str, tag: str) -> tuple[str, str] | None:
+    """The name and ID in ``wanted`` if it is ``_with_id``'s form for ``tag``, else ``None``."""
+    match = _WITH_ID.fullmatch(wanted)
+    if match is None or match["tag"] != tag:
+        return None
+    return match["name"], unquote(match["id"])
+
+
+def _named(nodes: Iterable[Any], wanted: str, tag: str) -> list[Any]:
+    """The notebooks, folders, or pages among ``nodes`` that ``wanted`` names.
+
+    ``wanted`` is a name, or ``<name> (<tag> <ID>)`` for the one with that
+    name and ID. The ID wins: a page literally named ``Run (id 7)`` is found
+    by that name only when no page ``Run`` has ID ``7``.
+    """
+    nodes = list(nodes)
+    if marked := _parse_id(wanted, tag):
+        name, node_id = marked
+        by_id = [node for node in nodes if node.id == node_id and _same_name(node.name, name)]
+        if by_id:
+            return by_id
+    return [node for node in nodes if _same_name(node.name, wanted)]
+
+
+def _listed(nodes: Iterable[Any], tag: str) -> list[tuple[str, Any]]:
+    """Each node with the name MetaRelay lists it under.
+
+    A node keeps its plain name when looking that name up finds it and at
+    most one folder and one page (records use the page, container operations
+    the folder). Otherwise it is listed ``_with_id``: every node sharing a
+    name that is ambiguous for either kind, and a node literally named like
+    another node's ID form. So every listed name finds the node listed, and
+    no two nodes of one kind are listed under one name. Names MetaRelay
+    can't address (with ``/`` in them) are left out.
+    """
+    nodes = list(nodes)
+    by_name: dict[str, list[Any]] = defaultdict(list)
+    for node in nodes:
+        by_name[_nfc(node.name)].append(node)
+
+    def plain(node: Any) -> bool:
+        marked = _parse_id(node.name, tag)
+        near = by_name[_nfc(node.name)] + (by_name[_nfc(marked[0])] if marked else [])
+        found = _named(near, node.name, tag)
+        kinds = Counter(other.is_dir() for other in found)
+        return any(other is node for other in found) and max(kinds.values()) == 1
+
+    listed = [(node.name if plain(node) else _with_id(node, tag), node) for node in nodes]
+    return [(name, node) for name, node in listed if _addressable(name)]
+
+
+def _choices(nodes: list[Any], tag: str) -> str:
+    """``nodes`` ``_with_id``, for an error to offer: ``'A (id 1)' or 'A (id 2)'``."""
+    names = [repr(_with_id(node, tag)) for node in nodes]
+    if len(names) <= 2:
+        return " or ".join(names)
+    return "one of " + ", ".join(names)
+
+
+def _ambiguous(matches: list[Any], tag: str, kind: str, wanted: str, where: str) -> ConflictError:
+    """The error for a plain name that more than one notebook, folder, or page has."""
+    return ConflictError(
+        f"{where} {len(matches)} {kind}s named {wanted!r}. "
+        f"Use {_choices(matches, tag)}, or rename one in LabArchives."
+    )
+
+
+def _unknown_id(
+    nodes: Iterable[Any], wanted: str, tag: str, kind: str, where: str
+) -> NotFoundError | None:
+    """The error for ``<name> (<tag> <ID>)`` when ``<name>`` exists but not with that ID.
 
     Call it only when ``_named`` found nothing. A mistyped ID would otherwise
     read as a new name, and ``ensure_container`` would create a folder
-    literally called ``Cohort (typo)`` next to the ``Cohort`` that was meant.
+    literally called ``Cohort (id typo)`` next to the ``Cohort`` that was meant.
     ``None`` when nothing among ``nodes`` is named ``<name>``: then ``wanted``
-    is just a new name that happens to end in parentheses.
+    is a new name.
     """
-    match = _NAME_WITH_ID.fullmatch(wanted)
-    if match is None:
+    marked = _parse_id(wanted, tag)
+    if marked is None:
         return None
-    same = [node for node in nodes if _same_name(node.name, match["name"])]
+    name, node_id = marked
+    same = [node for node in nodes if _same_name(node.name, name)]
     if not same:
         return None
     return NotFoundError(
-        f"{where} no {kind} named {match['name']!r} with ID {match['id']!r}. Use {_choices(same)}."
+        f"{where} no {kind} named {name!r} with ID {node_id!r}. Use {_choices(same, tag)}."
     )
 
 
@@ -424,7 +460,7 @@ class LabArchivesSession:
     def list_containers(self, parent: LogicalPath = ROOT) -> list[Container]:
         with _labarchives_errors(f"list {self._describe(parent)}"):
             if parent == ROOT:
-                listed = _listed(self._user.notebooks.all_values())
+                listed = _listed(self._user.notebooks.all_values(), _NOTEBOOK_ID)
                 containers = [
                     Container(path=LogicalPath((name,)), native_id=notebook.id)
                     for name, notebook in listed
@@ -434,7 +470,9 @@ class LabArchivesSession:
                 _, node = self._walk(parent, create=False)
                 if not node.is_dir():
                     return []
-                listed = _listed(child for child in node.children if _is_container(child))
+                listed = _listed(
+                    (child for child in node.children if _is_container(child)), _TREE_ID
+                )
                 containers = [_container(parent / name, child) for name, child in listed]
                 shared = (
                     f"More than one folder or page in {self._describe(parent)} has the same name"
@@ -641,11 +679,14 @@ class LabArchivesSession:
         """
         notebook_name, *names = path.parts
         all_notebooks = list(self._user.notebooks.all_values())
-        notebooks = _named(all_notebooks, notebook_name)
+        notebooks = _named(all_notebooks, notebook_name, _NOTEBOOK_ID)
         if len(notebooks) > 1:
-            raise _ambiguous(notebooks, "notebook", notebook_name, "You have")
+            raise _ambiguous(notebooks, _NOTEBOOK_ID, "notebook", notebook_name, "You have")
         if not notebooks:
-            if wrong_id := _unknown_id(all_notebooks, notebook_name, "notebook", "You have"):
+            wrong_id = _unknown_id(
+                all_notebooks, notebook_name, _NOTEBOOK_ID, "notebook", "You have"
+            )
+            if wrong_id:
                 raise wrong_id
             raise NotFoundError(
                 f"No notebook named {notebook_name!r}. Create it in LabArchives first; "
@@ -659,9 +700,11 @@ class LabArchivesSession:
             here = LogicalPath(path.parts[:depth])
             last = depth == len(path.parts)
             children = [child for child in node.children if _is_container(child)]
-            named = _named(children, name)
+            named = _named(children, name, _TREE_ID)
             where = f"{str(here.parent)!r} has"
-            if not named and (wrong_id := _unknown_id(children, name, "folder or page", where)):
+            if not named and (
+                wrong_id := _unknown_id(children, name, _TREE_ID, "folder or page", where)
+            ):
                 raise wrong_id
             dirs = [child for child in named if child.is_dir()]
             pages = [child for child in named if not child.is_dir()]
@@ -670,7 +713,7 @@ class LabArchivesSession:
             use_pages = bool(pages) and (not dirs or (last and prefer_page))
             matches, kind = (pages, "page") if use_pages else (dirs, "folder")
             if len(matches) > 1:
-                raise _ambiguous(matches, kind, name, where)
+                raise _ambiguous(matches, _TREE_ID, kind, name, where)
             if matches and (last or not use_pages):
                 node = matches[0]
             elif matches:
