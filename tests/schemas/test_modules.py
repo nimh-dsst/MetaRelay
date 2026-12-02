@@ -2,7 +2,7 @@
 
 The checks run on every module in ``metarelay.schemas.MODULES``, so a new
 module is covered as soon as it is listed there, and on the sample module,
-so the checks themselves are exercised before MetaRelay ships one.
+which has older versions and a migration to exercise.
 """
 
 import json

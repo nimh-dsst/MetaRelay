@@ -16,9 +16,47 @@ schemas. Backends move any registered record, wherever its schema lives.
 This is decision D6 in the
 [implementation plan](https://github.com/nimh-dsst/MetaRelay/blob/main/docs/IMPLEMENTATION_PLAN.md#5-open-decisions--risks).
 
-MetaRelay's own schema modules are planned: shared devices aligned to
-`ndx-ophys-devices`, then fiber photometry, then microscopy. Until then,
-register your own.
+MetaRelay ships the shared device models, aligned to `ndx-ophys-devices`
+0.3.1 (`metarelay.schemas.devices`). Fiber photometry and microscopy come
+next, and both build on the same device models. Until then, register your
+own schemas for the rest.
+
+### The shared device models
+
+Each model maps onto one `ndx-ophys-devices` type, named in its `ndx_type`,
+and its fields are that type's attributes under the same names. A device's
+`name` is its object name in the NWB file.
+
+- **Records**: each device instance has a schema, `devices.<type>`:
+  `excitation_source`, `pulsed_excitation_source`, `photodetector`,
+  `dichroic_mirror`, `optical_filter`, `band_optical_filter`,
+  `edge_optical_filter`, `optical_fiber`, and `optical_lens`. A record holds
+  one physical device with its model (`model`) inside it.
+- **Nested models**: the device models (`ExcitationSourceModel`, ...),
+  `FiberInsertion`, `LensPositioning`, and the biology (`ViralVector`,
+  `ViralVectorInjection`, `Indicator`, `Effector`). They have no schema ID
+  of their own. A modality's records hold them.
+
+Every field is optional, so a record that is only partly filled in still
+validates. The fields the extension requires are marked
+`"x-ndx-required": true` in the JSON Schema. `missing_ndx_fields(payload)`
+lists the ones a payload still lacks, as dotted paths such as
+`model.manufacturer`. The NWB builders refuse a payload until that list is
+empty, with a `ValidationError` naming the fields.
+
+Where the models are stricter than the extension: `hemisphere` is only
+`"left"` or `"right"` (describe a bilateral injection as two), lengths,
+wavelengths, volumes, and titers must be positive, a wavelength range must
+be in order, a name can't contain `/` or `:`, and `injection_date` is a
+date, written to NWB as ISO 8601 text.
+
+The builders are in `metarelay.schemas.devices.nwb`, which needs
+`metarelay[nwb]`. `add_device(payload, nwbfile)` is every device record's
+`to_nwb`: it adds the device to `nwbfile.devices` and its model to
+`nwbfile.device_models`, reusing a model already there under the same name
+if it is the same. `to_ndx(payload)` builds a nested model, such as an
+`Indicator` with its injection and vector, for a modality builder to place
+in its own container.
 
 ## Defining a schema
 
@@ -214,4 +252,11 @@ directives sit in `eval-rst` blocks.
 
 ### MetaRelay's schemas
 
-None yet. The shared device models and fiber photometry come next.
+```{eval-rst}
+.. automodule:: metarelay.schemas.devices
+   :members:
+   :exclude-members: SCHEMAS, NDX_OPHYS_DEVICES, WavelengthRange
+
+.. automodule:: metarelay.schemas.ndx
+   :members: NdxModel, ndx_required, missing_ndx_fields, require_ndx_fields
+```

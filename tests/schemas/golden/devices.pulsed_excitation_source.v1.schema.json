@@ -1,0 +1,271 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "x-metarelay": {
+    "schema_id": "devices.pulsed_excitation_source",
+    "schema_version": 1
+  },
+  "$defs": {
+    "ExcitationSourceModel": {
+      "additionalProperties": false,
+      "description": "A model of light source, such as an LED or a laser.",
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "pattern": "^[^/:]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The model's name in the NWB file, usually its common name, such as \"M470F3\".",
+          "title": "Name",
+          "x-ndx-required": true
+        },
+        "manufacturer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Manufacturer of the device model.",
+          "title": "Manufacturer",
+          "x-ndx-required": true
+        },
+        "model_number": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Model, part, or product number.",
+          "title": "Model Number"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Free-text description of the model.",
+          "title": "Description"
+        },
+        "source_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Type of source. Suggested values: LED, Gas Laser (e.g., Argon, Krypton),\nSolid-State Laser (e.g., Diode, DPSS).",
+          "title": "Source Type",
+          "x-ndx-required": true
+        },
+        "excitation_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The type of excitation, such as \"one-photon\", \"two-photon\",\n\"three-photon\", or \"other\".",
+          "title": "Excitation Mode",
+          "x-ndx-required": true
+        },
+        "wavelength_range_in_nm": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                },
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The range of wavelengths the source can produce.",
+          "title": "Wavelength Range In Nm"
+        }
+      },
+      "title": "ExcitationSourceModel",
+      "type": "object",
+      "x-ndx-type": "ExcitationSourceModel"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One pulsed light source, such as a pulsed laser.",
+  "properties": {
+    "name": {
+      "anyOf": [
+        {
+          "pattern": "^[^/:]+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The device's name in the NWB file.",
+      "title": "Name",
+      "x-ndx-required": true
+    },
+    "description": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Free-text description of this device.",
+      "title": "Description"
+    },
+    "serial_number": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Serial number of this device.",
+      "title": "Serial Number"
+    },
+    "model": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ExcitationSourceModel"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The source's model."
+    },
+    "power_in_W": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Incident power, in watts.",
+      "title": "Power In W"
+    },
+    "intensity_in_W_per_m2": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Intensity of the excitation, in W/m^2.",
+      "title": "Intensity In W Per M2"
+    },
+    "exposure_time_in_s": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Exposure time of the sample, in seconds.",
+      "title": "Exposure Time In S"
+    },
+    "pulse_rate_in_Hz": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Pulse rate, in hertz.",
+      "title": "Pulse Rate In Hz",
+      "x-ndx-required": true
+    },
+    "peak_power_in_W": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Incident peak power, in watts.",
+      "title": "Peak Power In W"
+    },
+    "peak_pulse_energy_in_J": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Energy of one pulse, in joules.",
+      "title": "Peak Pulse Energy In J"
+    }
+  },
+  "title": "PulsedExcitationSource",
+  "type": "object",
+  "x-ndx-type": "PulsedExcitationSource"
+}

@@ -1,0 +1,103 @@
+"""The base for payload models that map onto one NWB extension type.
+
+Every field of these models is optional, so a record that is only partly
+filled in still validates and can be saved. The fields the NWB extension
+requires are marked with ``ndx_required()``. Only building NWB needs them:
+``missing_ndx_fields`` lists the ones a payload still lacks, and the
+``to_nwb`` builders refuse a payload until the list is empty.
+
+The mark is also in the JSON Schema export, as ``"x-ndx-required": true`` on
+the field, and each model's NDX type as ``"x-ndx-type"``, so tools that don't
+run Python can tell what NWB will need.
+"""
+
+from __future__ import annotations
+
+from typing import Any, ClassVar
+
+import pydantic
+from pydantic import ConfigDict
+
+from metarelay.core.errors import ValidationError
+from metarelay.core.model import SchemaModel
+
+__all__ = [
+    "NDX_REQUIRED_KEY",
+    "NDX_TYPE_KEY",
+    "NWB_NAME_PATTERN",
+    "NdxModel",
+    "missing_ndx_fields",
+    "ndx_required",
+    "require_ndx_fields",
+]
+
+NDX_REQUIRED_KEY = "x-ndx-required"
+"""JSON Schema keyword on a field the NWB extension requires."""
+
+NDX_TYPE_KEY = "x-ndx-type"
+"""JSON Schema keyword naming the NWB extension type a model maps onto."""
+
+NWB_NAME_PATTERN = r"^[^/:]+$"
+"""What NWB accepts as an object name: not empty, with no ``/`` or ``:``."""
+
+
+def _add_ndx_type(schema: dict[str, Any], cls: type) -> None:
+    ndx_type = getattr(cls, "ndx_type", None)
+    if ndx_type is not None:
+        schema[NDX_TYPE_KEY] = ndx_type
+
+
+class NdxModel(SchemaModel):
+    """A ``SchemaModel`` that maps onto one NWB extension type.
+
+    Subclasses set ``ndx_type`` to the type's name, such as
+    ``"ExcitationSource"``, and name their fields as the type's attributes.
+    """
+
+    model_config = ConfigDict(json_schema_extra=_add_ndx_type)
+
+    ndx_type: ClassVar[str]
+    """The NWB extension type this model maps onto, such as ``"OpticalFiber"``."""
+
+
+def ndx_required(**constraints: Any) -> Any:
+    """A field the NWB extension requires, but a record may leave out.
+
+    Use as the default of an optional field, with any pydantic constraints::
+
+        numerical_aperture: float | None = ndx_required(gt=0)
+    """
+    return pydantic.Field(default=None, json_schema_extra={NDX_REQUIRED_KEY: True}, **constraints)
+
+
+def _is_ndx_required(field: pydantic.fields.FieldInfo) -> bool:
+    extra = field.json_schema_extra
+    return isinstance(extra, dict) and extra.get(NDX_REQUIRED_KEY) is True
+
+
+def missing_ndx_fields(payload: NdxModel) -> list[str]:
+    """The NDX-required fields ``payload`` leaves empty, as dotted paths.
+
+    Looks inside nested models that are set, so a device whose ``model``
+    has no manufacturer gives ``["model.manufacturer"]``. An empty list
+    means NWB can be built from it.
+    """
+    missing: list[str] = []
+    for name, field in type(payload).model_fields.items():
+        value = getattr(payload, name)
+        if value is None:
+            if _is_ndx_required(field):
+                missing.append(name)
+        elif isinstance(value, NdxModel):
+            missing.extend(f"{name}.{inner}" for inner in missing_ndx_fields(value))
+    return missing
+
+
+def require_ndx_fields(payload: NdxModel) -> None:
+    """Raise ``ValidationError`` naming every NDX-required field ``payload`` lacks."""
+    missing = missing_ndx_fields(payload)
+    if missing:
+        raise ValidationError(
+            f"Can't build NWB {payload.ndx_type} from this payload: it needs "
+            f"{', '.join(missing)}, which the NWB extension requires."
+        )
