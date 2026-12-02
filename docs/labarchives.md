@@ -123,8 +123,12 @@ notebook, the tree ID for a folder or page.
   name, as above.
 - A notebook, folder, or page literally named `Run (2)` is found by that
   name first. The ID form is tried only when nothing has the exact name.
-- `ensure_container` creates a missing name as written, so a mistyped ID
-  makes a folder named, say, `Cohort (typo)`.
+- A mistyped ID raises `NotFoundError`, which names the IDs there are, and
+  `ensure_container` creates nothing:
+  `'Lab Notebook/Study' has no folder or page named 'Cohort' with ID 'typo'. Use 'Cohort (<ID 1>)' or 'Cohort (<ID 2>)'.`
+  This applies when something in that place has the name before the
+  parentheses. Otherwise the name is new, and `ensure_container` creates it
+  as written: `Run (2)` makes a folder named `Run (2)`.
 
 To show the warning to a user:
 

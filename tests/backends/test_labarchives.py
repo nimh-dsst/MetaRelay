@@ -418,6 +418,40 @@ def test_a_name_that_looks_like_name_and_id_is_found_by_that_name_first(
     assert receipt.backend_ids["page_id"] == literal
 
 
+def test_a_mistyped_id_is_not_found_and_creates_nothing(
+    session: LabArchivesSession, fake: FakeLabArchives, make_record
+) -> None:
+    study = session.list_containers(LogicalPath((NOTEBOOK,)))[0]
+    notebook_id = session.list_containers(ROOT)[0].native_id
+    a, b = (fake.add_node(notebook_id, study.native_id, "Cohort", is_page=False) for _ in "ab")
+    m1 = fake.add_node(notebook_id, study.native_id, "M1", is_page=True)
+    before = len(fake._nodes)
+
+    for path in (STUDY / "Cohort (typo)", STUDY / "Cohort (typo)" / "Session 1"):
+        with pytest.raises(NotFoundError) as caught:
+            session.ensure_container(path)
+        assert str(caught.value) == (
+            "'Lab Notebook/Study' has no folder or page named 'Cohort' with ID 'typo'. "
+            f"Use 'Cohort ({a})' or 'Cohort ({b})'."
+        )
+    with pytest.raises(NotFoundError, match=rf"named 'M1' with ID 'typo'\. Use 'M1 \({m1}\)'\.$"):
+        session.write_record(STUDY / "M1 (typo)", make_record())
+    with pytest.raises(NotFoundError) as caught:
+        session.ensure_container(LogicalPath((f"{NOTEBOOK} (typo)", "Study")))
+    assert str(caught.value) == (
+        f"You have no notebook named {NOTEBOOK!r} with ID 'typo'. Use '{NOTEBOOK} ({notebook_id})'."
+    )
+    assert len(fake._nodes) == before
+
+
+def test_a_new_name_ending_in_parentheses_is_created_as_written(
+    session: LabArchivesSession, fake: FakeLabArchives
+) -> None:
+    made = session.ensure_container(STUDY / "Run (2)")
+    assert fake._nodes[made.native_id].name == "Run (2)"
+    assert session.ensure_container(STUDY / "Run (2)").native_id == made.native_id
+
+
 def test_listings_add_the_id_to_shared_names_only_and_warn(
     request: pytest.FixtureRequest, fake: FakeLabArchives, base_url: str
 ) -> None:

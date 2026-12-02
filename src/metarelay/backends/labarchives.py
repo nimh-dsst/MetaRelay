@@ -36,7 +36,10 @@ How a ``LogicalPath`` maps onto LabArchives
       shares are listed as they are. A plain name that matches more than one
       is ambiguous: ``ConflictError``, naming the ``<name> (<ID>)`` forms to
       use. A node literally named ``X (123)`` is still found by that name
-      first. ``_named`` and ``_listed`` own this rule.
+      first. ``<name> (<ID>)`` with a ``<name>`` that exists but no such ID
+      is a mistyped ID: ``NotFoundError`` naming the IDs there are, and
+      ``ensure_container`` creates nothing. ``_named``, ``_unknown_id``, and
+      ``_listed`` own this rule.
     - Records and files in a page go on that page. Records in a folder (or a
       notebook) go on a page named ``MetaRelay records`` inside it, and files
       (``write_file``) on a page named ``MetaRelay files``. Those two pages
@@ -345,11 +348,39 @@ def _listed(nodes: Iterable[Any]) -> list[tuple[str, Any]]:
     return [(name, node) for name, node in listed if _addressable(name)]
 
 
+def _choices(nodes: list[Any]) -> str:
+    """``nodes`` as ``<name> (<ID>)`` names, for an error to offer: ``'A (1)' or 'A (2)'``."""
+    names = [repr(_with_id(node)) for node in nodes]
+    if len(names) <= 2:
+        return " or ".join(names)
+    return ", ".join(names[:-1]) + f", or {names[-1]}"
+
+
 def _ambiguous(matches: list[Any], kind: str, wanted: str, where: str) -> ConflictError:
     """The error for a plain name that more than one notebook, folder, or page has."""
-    names = [repr(_with_id(node)) for node in matches]
-    choices = " or ".join(names) if len(names) == 2 else ", ".join(names[:-1]) + f", or {names[-1]}"
-    return ConflictError(f"{where} {len(matches)} {kind}s named {wanted!r}. Use {choices}.")
+    return ConflictError(
+        f"{where} {len(matches)} {kind}s named {wanted!r}. Use {_choices(matches)}."
+    )
+
+
+def _unknown_id(nodes: Iterable[Any], wanted: str, kind: str, where: str) -> NotFoundError | None:
+    """The error for ``<name> (<ID>)`` when ``<name>`` exists but not with that ID.
+
+    Call it only when ``_named`` found nothing. A mistyped ID would otherwise
+    read as a new name, and ``ensure_container`` would create a folder
+    literally called ``Cohort (typo)`` next to the ``Cohort`` that was meant.
+    ``None`` when nothing among ``nodes`` is named ``<name>``: then ``wanted``
+    is just a new name that happens to end in parentheses.
+    """
+    match = _NAME_WITH_ID.fullmatch(wanted)
+    if match is None:
+        return None
+    same = [node for node in nodes if _same_name(node.name, match["name"])]
+    if not same:
+        return None
+    return NotFoundError(
+        f"{where} no {kind} named {match['name']!r} with ID {match['id']!r}. Use {_choices(same)}."
+    )
 
 
 def _container(path: LogicalPath, node: Any) -> Container:
@@ -609,10 +640,13 @@ class LabArchivesSession:
         notebook since.
         """
         notebook_name, *names = path.parts
-        notebooks = _named(self._user.notebooks.all_values(), notebook_name)
+        all_notebooks = list(self._user.notebooks.all_values())
+        notebooks = _named(all_notebooks, notebook_name)
         if len(notebooks) > 1:
             raise _ambiguous(notebooks, "notebook", notebook_name, "You have")
         if not notebooks:
+            if wrong_id := _unknown_id(all_notebooks, notebook_name, "notebook", "You have"):
+                raise wrong_id
             raise NotFoundError(
                 f"No notebook named {notebook_name!r}. Create it in LabArchives first; "
                 "MetaRelay doesn't create notebooks."
@@ -624,15 +658,19 @@ class LabArchivesSession:
         for depth, name in enumerate(names, start=2):
             here = LogicalPath(path.parts[:depth])
             last = depth == len(path.parts)
-            named = _named(node.children, name)
+            children = [child for child in node.children if _is_container(child)]
+            named = _named(children, name)
+            where = f"{str(here.parent)!r} has"
+            if not named and (wrong_id := _unknown_id(children, name, "folder or page", where)):
+                raise wrong_id
             dirs = [child for child in named if child.is_dir()]
-            pages = [child for child in named if _is_container(child) and not child.is_dir()]
+            pages = [child for child in named if not child.is_dir()]
             # Middle names can only be folders. For the last name, records use a
             # page and everything else a folder, when both exist.
             use_pages = bool(pages) and (not dirs or (last and prefer_page))
             matches, kind = (pages, "page") if use_pages else (dirs, "folder")
             if len(matches) > 1:
-                raise _ambiguous(matches, kind, name, f"{str(here.parent)!r} has")
+                raise _ambiguous(matches, kind, name, where)
             if matches and (last or not use_pages):
                 node = matches[0]
             elif matches:
