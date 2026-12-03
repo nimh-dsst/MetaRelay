@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -299,6 +299,13 @@ class TestAddDevice:
             add_device(source, nwbfile)
 
 
+class VectorList(NdxModel):
+    """Test-only: a model with a list of models, as a table's rows will be."""
+
+    ndx_type: ClassVar[str] = "VectorList"
+    vectors: list[ViralVector] | None = None
+
+
 class TestToNdx:
     def test_builds_linked_objects(self, nwbfile: Any) -> None:
         from metarelay.schemas.devices.nwb import to_ndx
@@ -349,3 +356,14 @@ class TestToNdx:
 
         with pytest.raises(ValidationError, match="with add_device"):
             to_ndx(ExcitationSource.model_validate(example("excitation_source")))
+
+    def test_models_in_a_list_are_built_too(self, nwbfile: Any) -> None:
+        import ndx_ophys_devices
+
+        from metarelay.schemas.devices.nwb import _ndx_kwargs
+
+        vectors = [ViralVector.model_validate(VECTOR), ViralVector.model_validate(VECTOR)]
+        built = _ndx_kwargs(VectorList(vectors=vectors))["vectors"]
+        assert len(built) == 2
+        assert all(isinstance(each, ndx_ophys_devices.ViralVector) for each in built)
+        assert built[0].construct_name == "AAV1-Syn-GCaMP6f"
