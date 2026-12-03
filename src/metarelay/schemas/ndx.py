@@ -131,8 +131,8 @@ def missing_ndx_fields(payload: NdxModel) -> list[str]:
 
     Looks inside nested models that are set, and inside lists of them, so a
     device whose ``model`` has no manufacturer gives
-    ``["model.manufacturer"]`` and a list whose second item has no name
-    gives ``["items[1].name"]``. A required list that is empty counts as
+    ``["model.manufacturer"]`` and a table whose second row has no location
+    gives ``["rows[1].location"]``. A required list that is empty counts as
     missing, since NWB needs at least one item. ``require_ndx_fields``
     raises with the same fields, one ``ErrorDetail`` each.
     """
