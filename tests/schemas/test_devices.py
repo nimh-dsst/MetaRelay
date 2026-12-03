@@ -7,7 +7,7 @@ run in test_modules.py. These cover the rules specific to the devices.
 from __future__ import annotations
 
 import math
-from datetime import UTC, date, datetime
+from datetime import date
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -28,6 +28,7 @@ from metarelay.schemas.devices import (
     ViralVectorInjection,
 )
 from metarelay.schemas.ndx import NdxModel, missing_ndx_fields
+from tests.schemas.nwb_checks import assert_matches, new_nwbfile, write_and_read
 
 BY_ID = {definition.schema_id: definition for definition in SCHEMAS}
 
@@ -169,39 +170,7 @@ class TestMissingNdxFields:
 
 @pytest.fixture
 def nwbfile() -> Any:
-    pynwb = pytest.importorskip("pynwb")
-    pytest.importorskip("ndx_ophys_devices")
-    return pynwb.NWBFile(
-        session_description="devices test",
-        identifier="devices-test",
-        session_start_time=datetime(2026, 1, 1, tzinfo=UTC),
-    )
-
-
-def write_and_read(nwbfile: Any, path: Path) -> Any:
-    """Write ``nwbfile`` and return the file read back, still open."""
-    import pynwb
-
-    with pynwb.NWBHDF5IO(path, "w") as io:
-        io.write(nwbfile)
-    io = pynwb.NWBHDF5IO(path, "r")
-    return io, io.read()
-
-
-def assert_matches(built: Any, payload: NdxModel) -> None:
-    """Every field ``payload`` sets has the same value on the NWB object."""
-    for field in payload.model_fields_set:
-        expected = getattr(payload, field)
-        actual = getattr(built, field)
-        if isinstance(expected, NdxModel):
-            assert type(actual).__name__ == expected.ndx_type, field
-            assert_matches(actual, expected)
-        elif isinstance(expected, tuple):
-            assert list(actual) == list(expected), field
-        elif isinstance(expected, date):
-            assert actual == expected.isoformat(), field
-        else:
-            assert actual == expected, field
+    return new_nwbfile()
 
 
 @pytest.mark.parametrize("definition", SCHEMAS, ids=lambda definition: definition.schema_id)
@@ -329,7 +298,7 @@ class TestToNdx:
     def test_an_unknown_titer_is_nan_with_the_reason_in_the_description(
         self, nwbfile: Any, description: str | None, expected: str
     ) -> None:
-        # A written-and-read check needs a container for the vector: #10's FiberPhotometry.
+        # test_fiber_photometry.py checks the NaN and reason written to a file and read back.
         from metarelay.schemas.devices.nwb import to_ndx
 
         vector = ViralVector.model_validate({**UNKNOWN_TITER_VECTOR, "description": description})
@@ -337,6 +306,38 @@ class TestToNdx:
         assert math.isnan(built.titer_in_vg_per_ml)
         assert built.description == expected
         assert not hasattr(built, "titer_unknown_reason")
+
+    def test_reuse_builds_a_shared_object_once(self, nwbfile: Any) -> None:
+        from metarelay.schemas.devices.nwb import to_ndx
+
+        reuse: dict = {}
+        left = to_ndx(ViralVectorInjection.model_validate(INJECTION), reuse)
+        right = to_ndx(
+            ViralVectorInjection.model_validate(
+                {**INJECTION, "name": "injection-vta-right", "hemisphere": "right"}
+            ),
+            reuse,
+        )
+        assert left is not right
+        assert left.viral_vector is right.viral_vector
+        assert to_ndx(ViralVectorInjection.model_validate(INJECTION), reuse) is left
+
+    def test_without_reuse_each_call_builds_anew(self, nwbfile: Any) -> None:
+        from metarelay.schemas.devices.nwb import to_ndx
+
+        injection = ViralVectorInjection.model_validate(INJECTION)
+        assert to_ndx(injection) is not to_ndx(injection)
+
+    def test_reuse_refuses_a_different_object_under_the_same_name(self, nwbfile: Any) -> None:
+        from metarelay.schemas.devices.nwb import to_ndx
+
+        reuse: dict = {}
+        to_ndx(ViralVector.model_validate(VECTOR), reuse)
+        changed = ViralVector.model_validate({**VECTOR, "titer_in_vg_per_ml": 2e13})
+        with pytest.raises(
+            ValidationError, match=r"Two different ViralVector objects .* 'aav-gcamp'"
+        ):
+            to_ndx(changed, reuse)
 
     def test_an_unknown_titer_reaches_a_linked_vector(self, nwbfile: Any) -> None:
         from metarelay.schemas.devices.nwb import to_ndx
