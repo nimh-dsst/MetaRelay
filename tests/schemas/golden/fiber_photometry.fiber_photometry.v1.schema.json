@@ -252,7 +252,7 @@
       },
       "title": "FiberPhotometryTableRow",
       "type": "object",
-      "x-ndx-type": "FiberPhotometryTable"
+      "x-ndx-row-of": "FiberPhotometryTable"
     },
     "Indicator": {
       "additionalProperties": false,

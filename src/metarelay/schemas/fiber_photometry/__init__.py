@@ -60,7 +60,9 @@ class FiberPhotometryTableRow(NdxModel):
     in all rows or in none.
     """
 
-    ndx_type = "FiberPhotometryTable"
+    # Not ndx_type: a row is not an NWB object of its own. Its JSON Schema
+    # says "x-ndx-row-of" instead of "x-ndx-type".
+    ndx_row_of = "FiberPhotometryTable"
 
     location: str | None = ndx_required()
     """Where the fiber is, such as "VTA"."""

@@ -12,11 +12,16 @@ from typing import Any
 
 import pytest
 
-from metarelay import ValidationError
-from metarelay.schemas import builtin_definitions
+from metarelay import SchemaRegistry, ValidationError
+from metarelay.schemas import builtin_definitions, register_definition
 from metarelay.schemas.devices import FiberInsertion, ViralVectorInjection
-from metarelay.schemas.fiber_photometry import FIBER_PHOTOMETRY, FiberPhotometry
-from metarelay.schemas.ndx import missing_ndx_fields
+from metarelay.schemas.fiber_photometry import (
+    FIBER_PHOTOMETRY,
+    FiberPhotometry,
+    FiberPhotometryTable,
+    FiberPhotometryTableRow,
+)
+from metarelay.schemas.ndx import missing_ndx_fields, require_ndx_fields
 from metarelay.schemas.subject import SUBJECT, Subject
 from tests.schemas import chronoxiv_values
 from tests.schemas.nwb_checks import assert_matches, assert_valid_nwb, new_nwbfile, write_and_read
@@ -88,6 +93,19 @@ class TestModel:
         table = {**EXAMPLE["fiber_photometry_table"], "rows": rows}
         record = FiberPhotometry.model_validate(payload(fiber_photometry_table=table))
         assert missing_ndx_fields(record) == ["fiber_photometry_table.rows"]
+
+    def test_a_row_is_marked_as_a_row_of_the_table_not_as_the_table(self) -> None:
+        registry = SchemaRegistry()
+        register_definition(FIBER_PHOTOMETRY, registry)
+        defs = registry.json_schema(FIBER_PHOTOMETRY.schema_id, 1)["$defs"]
+        row = defs["FiberPhotometryTableRow"]
+        assert row["x-ndx-row-of"] == "FiberPhotometryTable"
+        assert "x-ndx-type" not in row
+        assert defs["FiberPhotometryTable"]["x-ndx-type"] == "FiberPhotometryTable"
+
+    def test_an_incomplete_row_is_named_as_a_row(self) -> None:
+        with pytest.raises(ValidationError, match="Can't build NWB FiberPhotometryTable row "):
+            require_ndx_fields(FiberPhotometryTableRow(location="VTA"))
 
     def test_no_indicators_is_missing(self) -> None:
         record = FiberPhotometry.model_validate(payload(fiber_photometry_indicators=[]))
@@ -394,6 +412,16 @@ class TestAddFiberPhotometry:
         with pytest.raises(ValidationError, match=r"needs fiber_photometry_table\.rows,"):
             self.add(payload(fiber_photometry_table=table), nwbfile)
         assert len(nwbfile.lab_meta_data) == 0
+
+    def test_to_ndx_does_not_build_a_row_or_a_table(self, nwbfile: Any) -> None:
+        from metarelay.schemas.devices.nwb import to_ndx
+
+        row = FiberPhotometryTableRow.model_validate(EXAMPLE["fiber_photometry_table"]["rows"][0])
+        with pytest.raises(ValidationError, match="FiberPhotometryTable row is not an NWB object"):
+            to_ndx(row)
+        table = FiberPhotometryTable.model_validate(EXAMPLE["fiber_photometry_table"])
+        with pytest.raises(ValidationError, match="not a FiberPhotometryTable"):
+            to_ndx(table)
 
     def test_a_different_injection_under_a_shared_name_is_refused(self, nwbfile: Any) -> None:
         record = shared_injection_values()["fiber_photometry"]
