@@ -107,13 +107,20 @@ filter's own record (`devices.band_optical_filter`,
 it is, and the row needs no field for that.
 
 Build NWB by adding the device records first, then the fiber-photometry
-record, whose builder finds the devices in `nwbfile.devices`:
+record, whose builder finds the devices in `nwbfile.devices`. From the
+[`fiber_photometry_nwb` example](../examples/fiber_photometry_nwb.py):
 
+<!-- example: fiber_photometry_nwb.py#build -->
 ```python
+from metarelay.schemas.devices.nwb import add_device
+from metarelay.schemas.fiber_photometry.nwb import add_fiber_photometry
+from metarelay.schemas.subject.nwb import add_subject
+
 for device in devices:  # payloads of devices.* records
     add_device(device, nwbfile)
-add_fiber_photometry(fiber_photometry, nwbfile)  # metarelay.schemas.fiber_photometry.nwb
-add_subject(subject, nwbfile)  # metarelay.schemas.subject.nwb
+# The fiber-photometry builder finds the devices its rows name in nwbfile.devices.
+add_fiber_photometry(fiber_photometry, nwbfile)
+add_subject(subject, nwbfile)
 ```
 
 `add_fiber_photometry` checks that each device a row names is there and of
