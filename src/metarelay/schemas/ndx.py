@@ -118,19 +118,26 @@ def _is_ndx_required(field: pydantic.fields.FieldInfo) -> bool:
 def missing_ndx_fields(payload: NdxModel) -> list[str]:
     """The NDX-required fields ``payload`` leaves empty, as dotted paths.
 
-    Looks inside nested models that are set, so a device whose ``model``
-    has no manufacturer gives ``["model.manufacturer"]``. An empty list
-    means NWB can be built from it.
+    Looks inside nested models that are set, and inside lists of them, so a
+    device whose ``model`` has no manufacturer gives
+    ``["model.manufacturer"]`` and a table whose second row has no location
+    gives ``["rows[1].location"]``. A required list that is empty counts as
+    missing, since NWB needs at least one item. An empty result means NWB
+    can be built from it.
     """
     missing: list[str] = []
     given_otherwise = payload.ndx_fields_given_otherwise()
     for name, field in type(payload).model_fields.items():
         value = getattr(payload, name)
-        if value is None:
+        if value is None or (isinstance(value, list | tuple) and not value):
             if _is_ndx_required(field) and name not in given_otherwise:
                 missing.append(name)
         elif isinstance(value, NdxModel):
             missing.extend(f"{name}.{inner}" for inner in missing_ndx_fields(value))
+        elif isinstance(value, list):
+            for index, item in enumerate(value):
+                if isinstance(item, NdxModel):
+                    missing.extend(f"{name}[{index}].{inner}" for inner in missing_ndx_fields(item))
     return missing
 
 
