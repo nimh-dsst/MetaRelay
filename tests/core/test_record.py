@@ -155,3 +155,27 @@ class TestUpgradeRecord:
             "test.fiber", 1, lambda p: {"diameter_um": p["diameter_um"] * 2}
         )
         assert upgrade_record(make_record()).payload == {"diameter_um": 800.0}
+
+    def test_writing_the_upgrade_with_the_old_receipt_is_an_update(
+        self, isolated_registry, make_record
+    ) -> None:
+        # upgrade_record's docstring promises this: the new checksum is not a
+        # conflict, since the destination still holds what the receipt says.
+        from metarelay import LogicalPath
+        from metarelay.testing import MemorySession
+
+        isolated_registry.register("test.fiber", 2, self.New)
+        isolated_registry.register_migration(
+            "test.fiber", 1, lambda p: {"diameter_um": p["diameter_um"] * 2}
+        )
+        session, where = MemorySession(), LogicalPath(("Study",))
+        session.ensure_container(where)
+        old = make_record()
+        old_receipt = session.write_record(where, old)
+
+        new = upgrade_record(old)
+        receipt = session.write_record(where, new, mode="upsert", prior_receipt=old_receipt)
+
+        assert (receipt.schema_version, receipt.checksum) == (2, record_checksum(new))
+        assert receipt.checksum != old_receipt.checksum
+        assert session.read_record(where, "fiber-1").record == new
