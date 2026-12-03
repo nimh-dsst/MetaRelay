@@ -82,6 +82,13 @@ class TestModel:
             "fiber_photometry_indicators[0].label",
         ]
 
+    @pytest.mark.parametrize("rows", [[], None], ids=["empty", "none"])
+    def test_no_rows_is_missing(self, rows: list[Any] | None) -> None:
+        # NWB needs at least one row: a table without any doesn't validate.
+        table = {**EXAMPLE["fiber_photometry_table"], "rows": rows}
+        record = FiberPhotometry.model_validate(payload(fiber_photometry_table=table))
+        assert missing_ndx_fields(record) == ["fiber_photometry_table.rows"]
+
     def test_no_indicators_is_missing(self) -> None:
         record = FiberPhotometry.model_validate(payload(fiber_photometry_indicators=[]))
         assert missing_ndx_fields(record) == ["fiber_photometry_indicators"]
@@ -379,6 +386,13 @@ class TestAddFiberPhotometry:
             ValidationError, match=r"FiberPhotometry .* needs fiber_photometry_indicators,"
         ):
             self.add(payload(fiber_photometry_indicators=None), nwbfile)
+        assert len(nwbfile.lab_meta_data) == 0
+
+    @pytest.mark.parametrize("rows", [[], None], ids=["empty", "none"])
+    def test_a_table_without_rows_is_refused(self, rows: list[Any] | None, nwbfile: Any) -> None:
+        table = {**EXAMPLE["fiber_photometry_table"], "rows": rows}
+        with pytest.raises(ValidationError, match=r"needs fiber_photometry_table\.rows,"):
+            self.add(payload(fiber_photometry_table=table), nwbfile)
         assert len(nwbfile.lab_meta_data) == 0
 
     def test_a_different_injection_under_a_shared_name_is_refused(self, nwbfile: Any) -> None:

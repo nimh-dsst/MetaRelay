@@ -98,8 +98,9 @@ class FiberPhotometryTable(NdxModel):
     """The table's name in the NWB file, usually "fiber_photometry_table"."""
     description: str | None = ndx_required()
     """What the table describes, such as "Fiber photometry setup for session 3"."""
-    rows: list[FiberPhotometryTableRow] | None = None
-    """The rows, in order. A row's index is its row number in NWB."""
+    rows: list[FiberPhotometryTableRow] | None = ndx_required()
+    """The rows, in order. A row's index is its row number in NWB. NWB needs
+    at least one."""
 
 
 class FiberPhotometry(NdxModel):

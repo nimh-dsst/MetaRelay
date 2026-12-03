@@ -51,8 +51,9 @@
             }
           ],
           "default": null,
-          "description": "The rows, in order. A row's index is its row number in NWB.",
-          "title": "Rows"
+          "description": "The rows, in order. A row's index is its row number in NWB. NWB needs\nat least one.",
+          "title": "Rows",
+          "x-ndx-required": true
         }
       },
       "title": "FiberPhotometryTable",
