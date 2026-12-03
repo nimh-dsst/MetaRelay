@@ -71,6 +71,24 @@ def payload_json_schema() -> dict[str, Any]:
     return schema
 
 
+def add_to_nwb(definition: SchemaDefinition, payload: SchemaModel, nwbfile: Any) -> None:
+    """Add ``payload`` to ``nwbfile`` with the schema's builder. Needs ``metarelay[nwb]``."""
+    # [docs:to-nwb]
+    build = definition.load_to_nwb()  # imports the builder's module now
+    build(payload, nwbfile)  # payload: the latest model; nwbfile: a pynwb.NWBFile
+    # [/docs:to-nwb]
+
+
+# [docs:check]
+def test_implant_schema() -> None:
+    from metarelay.testing import check_schema_definition
+
+    check_schema_definition(IMPLANT)
+
+
+# [/docs:check]
+
+
 def main() -> int:
     new = upgrade_old_record()
     print(f"Upgraded to v{new.schema_version}: {new.payload}")

@@ -138,13 +138,18 @@ A definition can name a `to_nwb` builder as `"package.module:function"`.
 The module is imported only when the builder is loaded, so `import metarelay`
 never needs `pynwb`:
 
+<!-- example: schema_versions.py#to-nwb -->
 ```python
-build = IMPLANT.load_to_nwb()  # imports the builder's module now
+build = definition.load_to_nwb()  # imports the builder's module now
 build(payload, nwbfile)  # payload: the latest model; nwbfile: a pynwb.NWBFile
 ```
 
-Without `pynwb`, or an NWB extension the builder imports, `load_to_nwb`
-raises `ConfigurationError` that says to install `metarelay[nwb]`.
+Without `pynwb`, or another package the `nwb` extra installs, `load_to_nwb`
+raises `ConfigurationError` that says to install `metarelay[nwb]`. Any other
+missing module is named, without that advice. If the
+builder's module fails to import for another reason, such as NWB packages at
+versions that don't work together, it raises `ConfigurationError` naming
+the module.
 
 ## Testing a schema
 
@@ -154,11 +159,11 @@ version, each older example upgrades to the latest version, every version
 exports a JSON Schema, and the `to_nwb` builder imports when `pynwb` is
 installed. Call it in your own tests:
 
+<!-- example: schema_versions.py#check -->
 ```python
-from metarelay.testing import check_schema_definition
+def test_implant_schema() -> None:
+    from metarelay.testing import check_schema_definition
 
-
-def test_implant_schema():
     check_schema_definition(IMPLANT)
 ```
 
