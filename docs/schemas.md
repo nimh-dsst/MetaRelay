@@ -53,7 +53,9 @@ lists the ones a payload still lacks, as dotted paths such as
 `model.manufacturer`. The NWB builders refuse a payload until that list is
 empty, with a `ValidationError` naming the fields. Its `details` has one
 entry per field, of type `"ndx_required"`, with the field's `loc`, such as
-`("model", "manufacturer")`.
+`("model", "manufacturer")`. Each model's JSON Schema names its NWB type
+as `"x-ndx-type"`. A table row, which is not an NWB object of its own, has
+`"x-ndx-row-of"` naming its table's type instead.
 
 Where the models are stricter than the extension: `hemisphere` is only
 `"left"` or `"right"` (describe a bilateral injection as two), lengths,

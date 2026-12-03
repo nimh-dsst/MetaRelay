@@ -29,7 +29,12 @@ import pynwb
 
 from metarelay.core.errors import ValidationError
 from metarelay.schemas.devices import Device, DeviceModel
-from metarelay.schemas.ndx import NdxModel, is_metarelay_extension, require_ndx_fields
+from metarelay.schemas.ndx import (
+    NdxModel,
+    is_metarelay_extension,
+    ndx_name,
+    require_ndx_fields,
+)
 
 __all__ = ["Reuse", "add_device", "to_ndx"]
 
@@ -78,6 +83,11 @@ def to_ndx(payload: NdxModel, reuse: Reuse | None = None) -> Any:
         raise ValidationError(
             f"Add a {payload.ndx_type} to an NWB file with add_device, not to_ndx."
         )
+    if getattr(payload, "ndx_type", None) is None:
+        raise ValidationError(
+            f"A {ndx_name(payload)} is not an NWB object of its own. Build its table instead."
+        )
+    _ndx_class(payload)  # refuse a type this module doesn't build before checking fields
     require_ndx_fields(payload)
     return _build_shared(payload, {} if reuse is None else reuse)
 
@@ -171,9 +181,15 @@ def _build(payload: NdxModel, kwargs: dict[str, Any]) -> Any:
 
 def _ndx_class(payload: NdxModel) -> type:
     # The Device and DeviceModel bases are NWB core types, in pynwb itself.
-    return getattr(ndx_ophys_devices, payload.ndx_type, None) or getattr(
-        pynwb.device, payload.ndx_type
+    found = getattr(ndx_ophys_devices, payload.ndx_type, None) or getattr(
+        pynwb.device, payload.ndx_type, None
     )
+    if found is None:
+        raise ValidationError(
+            f"to_ndx builds ndx-ophys-devices objects, not a {payload.ndx_type}. "
+            "Use the builder of the schema it belongs to."
+        )
+    return found
 
 
 def _plain(value: Any) -> Any:

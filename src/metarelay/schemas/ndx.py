@@ -8,7 +8,8 @@ requires are marked with ``ndx_required()``. Only building NWB needs them:
 
 The mark is also in the JSON Schema export, as ``"x-ndx-required": true`` on
 the field, and each model's NDX type as ``"x-ndx-type"``, so tools that don't
-run Python can tell what NWB will need.
+run Python can tell what NWB will need. A model that is one row of an NDX
+table type has ``"x-ndx-row-of"`` naming the table type instead.
 """
 
 from __future__ import annotations
@@ -26,12 +27,14 @@ from metarelay.core.model import SchemaModel
 __all__ = [
     "METARELAY_EXTENSION_KEY",
     "NDX_REQUIRED_KEY",
+    "NDX_ROW_OF_KEY",
     "NDX_TYPE_KEY",
     "NWB_NAME_PATTERN",
     "NdxModel",
     "is_metarelay_extension",
     "metarelay_extension",
     "missing_ndx_fields",
+    "ndx_name",
     "ndx_required",
     "require_ndx_fields",
 ]
@@ -44,6 +47,10 @@ METARELAY_EXTENSION_KEY = "x-metarelay-extension"
 
 NDX_TYPE_KEY = "x-ndx-type"
 """JSON Schema keyword naming the NWB extension type a model maps onto."""
+
+NDX_ROW_OF_KEY = "x-ndx-row-of"
+"""JSON Schema keyword on a model that is one row of an NWB extension table
+type, naming the table type. Such a model has no ``x-ndx-type``."""
 
 NWB_NAME_PATTERN = r"^(?:[^/:\x00.][^/:\x00]*|\.[^/:\x00.][^/:\x00]*|\.\.[^/:\x00]+)$"
 """What NWB accepts as an object name: not empty, with no ``/``, ``:``, or NUL
@@ -62,17 +69,25 @@ class NdxModel(SchemaModel):
     ndx_type: ClassVar[str]
     """The NWB extension type this model maps onto, such as ``"OpticalFiber"``."""
 
+    ndx_row_of: ClassVar[str | None] = None
+    """Set instead of ``ndx_type`` on a model that is one row of an NWB
+    table type, such as ``"FiberPhotometryTable"``. A row is not an NWB
+    object of its own: the table's builder adds it."""
+
     @classmethod
     def __get_pydantic_json_schema__(
         cls, core_schema: CoreSchema, handler: GetJsonSchemaHandler
     ) -> JsonSchemaValue:
         # Added here, not through model_config's json_schema_extra, so a
-        # subclass that sets its own json_schema_extra can't drop it.
+        # subclass that sets its own json_schema_extra can't drop them.
         schema = super().__get_pydantic_json_schema__(core_schema, handler)
         schema = handler.resolve_ref_schema(schema)
         ndx_type = getattr(cls, "ndx_type", None)
         if ndx_type is not None:
             schema[NDX_TYPE_KEY] = ndx_type
+        row_of = getattr(cls, "ndx_row_of", None)
+        if row_of is not None:
+            schema[NDX_ROW_OF_KEY] = row_of
         return schema
 
     def ndx_fields_given_otherwise(self) -> frozenset[str]:
@@ -149,12 +164,12 @@ def require_ndx_fields(payload: NdxModel) -> None:
     missing = _missing(payload)
     if missing:
         raise ValidationError(
-            f"Can't build NWB {payload.ndx_type} from this payload: it needs "
+            f"Can't build NWB {ndx_name(payload)} from this payload: it needs "
             f"{', '.join(_dotted(loc) for loc, _ in missing)}, which the NWB extension requires.",
             details=[
                 ErrorDetail(
                     loc=loc,
-                    msg=f"NWB {owner.ndx_type} requires this field",
+                    msg=f"NWB {ndx_name(owner)} requires this field",
                     type="ndx_required",
                 )
                 for loc, owner in missing
@@ -178,6 +193,13 @@ def _missing(payload: NdxModel) -> list[tuple[tuple[str | int, ...], NdxModel]]:
                 if isinstance(item, NdxModel):
                     missing.extend(((name, index, *loc), owner) for loc, owner in _missing(item))
     return missing
+
+
+def ndx_name(payload: NdxModel) -> str:
+    """What ``payload`` maps onto, for messages: its NDX type, or a row of one."""
+    ndx_type = getattr(payload, "ndx_type", None)
+    return ndx_type if ndx_type is not None else f"{payload.ndx_row_of} row"
+
 
 
 def _dotted(loc: tuple[str | int, ...]) -> str:
