@@ -97,15 +97,20 @@ def _ndx_kwargs(payload: NdxModel, exclude: Collection[str] = ()) -> dict[str, A
         value = getattr(payload, field)
         if field in exclude or value is None or is_metarelay_extension(info):
             continue
-        if isinstance(value, NdxModel):
-            value = _ndx_class(value)(**_ndx_kwargs(value))
-        elif isinstance(value, date):
-            value = value.isoformat()  # NDX stores dates as text
-        elif isinstance(value, tuple):
-            value = list(value)
-        kwargs[field] = value
+        kwargs[field] = _ndx_value(value)
     kwargs.update(payload.ndx_values())
     return kwargs
+
+
+def _ndx_value(value: Any) -> Any:
+    """A field value in the form NWB takes. Nested models are built, in lists too."""
+    if isinstance(value, NdxModel):
+        return _ndx_class(value)(**_ndx_kwargs(value))
+    if isinstance(value, date):
+        return value.isoformat()  # NDX stores dates as text
+    if isinstance(value, list | tuple):
+        return [_ndx_value(item) for item in value]
+    return value
 
 
 def _ndx_class(payload: NdxModel) -> type:
