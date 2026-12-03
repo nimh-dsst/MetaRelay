@@ -39,6 +39,11 @@ def define(**overrides: Any) -> SchemaDefinition:
         ({"examples": {1: [{"name": "x"}], 2: [{}]}}, r"unknown versions \[2\]"),
         ({"examples": {}}, "at least one example of its latest version, v1"),
         ({"to_nwb": "module_without_function"}, "must be 'package.module:function'"),
+        ({"models": {0: AppThing}}, "models keys must be versions.* not 0"),
+        ({"models": {"1": AppThing}}, "models keys must be versions.* not '1'"),
+        ({"models": {True: AppThing}}, "models keys must be versions.* not True"),
+        ({"migrations": {-1: dict}}, "migrations keys must be versions.* not -1"),
+        ({"examples": {1: [{"name": "x"}], 1.5: [{}]}}, "examples keys must be versions"),
     ],
     ids=[
         "schema-id",
@@ -49,6 +54,11 @@ def define(**overrides: Any) -> SchemaDefinition:
         "examples-for-unknown-version",
         "no-latest-example",
         "to-nwb-path",
+        "version-zero",
+        "version-text",
+        "version-bool",
+        "migration-negative",
+        "example-float",
     ],
 )
 def test_a_definition_that_does_not_hold_together_is_refused(overrides, message) -> None:
@@ -63,6 +73,16 @@ def test_definition_is_read_only_after_it_is_checked() -> None:
     assert list(definition.models) == [1]
     with pytest.raises(TypeError):
         definition.models[2] = AppThing  # type: ignore[index]
+
+
+def test_examples_are_copied_when_the_definition_is_created() -> None:
+    payload = {"name": "x", "tags": ["a"]}
+    definition = define(examples={1: [payload]})
+    payload["name"] = "changed"
+    payload["tags"].append("b")  # nested values too: the copy is deep
+    assert definition.examples[1] == ({"name": "x", "tags": ["a"]},)
+    with pytest.raises(TypeError):
+        definition.examples[2] = ()  # type: ignore[index]
 
 
 def test_latest_version_and_model() -> None:
@@ -94,13 +114,52 @@ class TestToNwb:
         with pytest.raises(ConfigurationError, match=r"needs pynwb\. .*metarelay\[nwb\]"):
             LIGHT_SOURCE.load_to_nwb()
 
-    def test_a_missing_extension_names_the_extra(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    @pytest.mark.parametrize("missing", ["hdmf", "hdmf.build", "pynwb.ophys"])
+    def test_a_missing_nwb_package_names_the_extra(
+        self, monkeypatch: pytest.MonkeyPatch, missing: str
+    ) -> None:
+        monkeypatch.setattr("importlib.util.find_spec", lambda name: object())
+
+        def fail(name: str) -> None:
+            raise ModuleNotFoundError(f"No module named {missing!r}", name=missing)
+
+        monkeypatch.setattr("importlib.import_module", fail)
+        with pytest.raises(ConfigurationError, match=rf"needs {missing}, .*metarelay\[nwb\]"):
+            LIGHT_SOURCE.load_to_nwb()
+
+    def test_a_module_the_extra_does_not_install_is_only_named(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         monkeypatch.setattr("importlib.util.find_spec", lambda name: object())
         definition = define(to_nwb="tests.schemas.sample_missing_extension:build")
-        with pytest.raises(
-            ConfigurationError, match=r"needs ndx_not_installed_anywhere, .*metarelay\[nwb\]"
-        ):
+        with pytest.raises(ConfigurationError, match="needs ndx_not_installed_anywhere") as raised:
             definition.load_to_nwb()
+        assert "metarelay[nwb]" not in str(raised.value)
+
+    @pytest.mark.parametrize(
+        ("error", "message"),
+        [
+            (
+                ImportError("cannot import name 'OpticalFiber' from 'ndx_ophys_devices'"),
+                r"cannot import name 'OpticalFiber'.*incompatible versions",
+            ),
+            (AttributeError("module 'hdmf' has no attribute 'x'"), "raised AttributeError"),
+        ],
+        ids=["import-error", "other-error"],
+    )
+    def test_a_builder_module_that_fails_to_import_raises_configuration_error(
+        self, monkeypatch: pytest.MonkeyPatch, error: Exception, message: str
+    ) -> None:
+        monkeypatch.setattr("importlib.util.find_spec", lambda name: object())
+
+        def fail(name: str) -> None:
+            raise error
+
+        monkeypatch.setattr("importlib.import_module", fail)
+        with pytest.raises(ConfigurationError, match=message) as raised:
+            LIGHT_SOURCE.load_to_nwb()
+        assert "tests.schemas.sample_schema_nwb" in str(raised.value)
+        assert raised.value.__cause__ is None and raised.value.__suppress_context__
 
     def test_a_wrong_builder_path_is_not_blamed_on_the_extra(
         self, monkeypatch: pytest.MonkeyPatch

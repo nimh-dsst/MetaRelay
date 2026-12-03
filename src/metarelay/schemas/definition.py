@@ -18,7 +18,9 @@ own modules and applications' modules use the same descriptor and call.
 
 from __future__ import annotations
 
+import copy
 import importlib
+import importlib.metadata
 import importlib.util
 import re
 from collections.abc import Callable, Mapping, Sequence
@@ -38,6 +40,37 @@ NWB_EXTRA_MESSAGE = "Install it with: pip install 'metarelay[nwb]'"
 
 _IMPORT_PATH = re.compile(r"^[A-Za-z_][\w.]*:[A-Za-z_]\w*$")
 
+_NWB_EXTRA_REQUIREMENT = re.compile(
+    r"^(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)[^;]*;.*\bextra\s*==\s*['\"]nwb['\"]"
+)
+
+
+def _nwb_extra_modules() -> frozenset[str]:
+    """The top-level modules the ``nwb`` extra installs.
+
+    Read from MetaRelay's own package metadata, so the list in
+    ``pyproject.toml`` is the only one. ``hdmf`` comes with ``pynwb``.
+    """
+    try:
+        requirements = importlib.metadata.requires("metarelay") or []
+    except importlib.metadata.PackageNotFoundError:
+        requirements = []
+    modules = {"hdmf"}
+    for requirement in requirements:
+        match = _NWB_EXTRA_REQUIREMENT.match(requirement)
+        if match:
+            modules.add(re.sub(r"[-.]+", "_", match["name"]).lower())
+    return frozenset(modules)
+
+
+def _check_versions(name: str, what: str, versions: Mapping[Any, Any]) -> None:
+    bad = [v for v in versions if isinstance(v, bool) or not isinstance(v, int) or v < 1]
+    if bad:
+        raise ConfigurationError(
+            f"Schema {name} {what} keys must be versions, whole numbers 1 or higher, "
+            f"not {', '.join(repr(v) for v in bad)}."
+        )
+
 
 @dataclass(frozen=True)
 class NdxTarget:
@@ -52,6 +85,10 @@ class SchemaDefinition:
     """One schema: its versions, the migrations between them, and examples.
 
     Checked when it is created; a mistake raises ``ConfigurationError``.
+    Its mappings are read-only, and it keeps its own deep copy of the
+    examples, so changing what was passed in doesn't change it. The example
+    payloads it gives back are plain dicts, which JSON Schema validators
+    need: copy one before changing it.
     """
 
     schema_id: str
@@ -78,6 +115,9 @@ class SchemaDefinition:
     def __post_init__(self) -> None:
         name = self.schema_id
         check_schema_id(name)
+        _check_versions(name, "models", self.models)
+        _check_versions(name, "migrations", self.migrations)
+        _check_versions(name, "examples", self.examples)
         versions = sorted(self.models)
         if not versions:
             raise ConfigurationError(f"Schema {name} has no versions.")
@@ -108,7 +148,9 @@ class SchemaDefinition:
         object.__setattr__(
             self,
             "examples",
-            MappingProxyType({v: tuple(each) for v, each in self.examples.items()}),
+            MappingProxyType(
+                {v: tuple(copy.deepcopy(list(each))) for v, each in self.examples.items()}
+            ),
         )
 
     @property
@@ -124,8 +166,10 @@ class SchemaDefinition:
     def load_to_nwb(self) -> Callable[..., Any]:
         """Import and return the NWB builder.
 
-        Raises ``ConfigurationError`` if the schema has none, or if
-        ``pynwb`` or an NWB extension it needs is not installed.
+        Raises ``ConfigurationError`` if the schema has none, if ``pynwb``
+        or an NWB extension it needs is not installed, or if the builder's
+        module fails to import for another reason, such as NWB packages at
+        versions that don't work together.
         """
         if self.to_nwb is None:
             raise ConfigurationError(f"Schema {self.schema_id} has no to_nwb builder.")
@@ -143,9 +187,25 @@ class SchemaDefinition:
                 raise ConfigurationError(
                     f"Schema {self.schema_id} to_nwb names {module_name}, which does not exist."
                 ) from None
+            missing = (error.name or "").partition(".")[0]
+            hint = f" {NWB_EXTRA_MESSAGE}" if missing in _nwb_extra_modules() else ""
             raise ConfigurationError(
                 f"Building NWB from {self.schema_id} needs {error.name}, which is not "
-                f"installed. {NWB_EXTRA_MESSAGE}"
+                f"installed.{hint}"
+            ) from None
+        except ImportError as error:
+            # Such as "cannot import name X": pynwb, hdmf, and the ndx packages
+            # installed at versions that don't match.
+            raise ConfigurationError(
+                f"Could not import {module_name}, the to_nwb builder of {self.schema_id}: "
+                f"{error}. The NWB packages may be at incompatible versions; "
+                f"reinstall them with: pip install --upgrade 'metarelay[nwb]'"
+            ) from None
+        except Exception as error:
+            raise ConfigurationError(
+                f"Could not import {module_name}, the to_nwb builder of {self.schema_id}: "
+                f"importing it raised {type(error).__name__}. The NWB packages may be at "
+                f"incompatible versions."
             ) from None
         builder = getattr(module, function, None)
         if not callable(builder):
