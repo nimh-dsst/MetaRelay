@@ -39,9 +39,8 @@ __all__ = [
     "register_definition",
 ]
 
-MODULES: tuple[str, ...] = ()
-"""MetaRelay's schema modules, each exporting ``SCHEMAS``. The shared device
-models (#9) and fiber photometry (#10) go here."""
+MODULES: tuple[str, ...] = ("metarelay.schemas.devices",)
+"""MetaRelay's schema modules, each exporting ``SCHEMAS``."""
 
 
 def builtin_definitions(modules: Iterable[str] | None = None) -> tuple[SchemaDefinition, ...]:

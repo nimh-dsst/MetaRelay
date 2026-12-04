@@ -1,7 +1,7 @@
 """A schema module for testing the framework, shaped like a real one.
 
-MetaRelay ships no schema module yet (#9, #10), so the framework's checks
-run on this one too.
+It has two versions and a migration, which MetaRelay's own modules don't
+have yet, so the framework's checks run on this one too.
 """
 
 from typing import Any
