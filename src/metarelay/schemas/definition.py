@@ -45,22 +45,33 @@ _NWB_EXTRA_REQUIREMENT = re.compile(
 )
 
 
-def _nwb_extra_modules() -> frozenset[str]:
+def _nwb_extra_modules() -> frozenset[str] | None:
     """The top-level modules the ``nwb`` extra installs.
 
     Read from MetaRelay's own package metadata, so the list in
     ``pyproject.toml`` is the only one. ``hdmf`` comes with ``pynwb``.
+    None if the metadata can't be read, so callers can't tell.
     """
     try:
-        requirements = importlib.metadata.requires("metarelay") or []
+        requirements = importlib.metadata.requires("metarelay")
     except importlib.metadata.PackageNotFoundError:
-        requirements = []
+        return None
     modules = {"hdmf"}
-    for requirement in requirements:
+    for requirement in requirements or []:
         match = _NWB_EXTRA_REQUIREMENT.match(requirement)
         if match:
             modules.add(re.sub(r"[-.]+", "_", match["name"]).lower())
     return frozenset(modules)
+
+
+def _from_nwb_extra(module: str | None) -> bool:
+    """Whether ``module`` may come from the ``nwb`` extra.
+
+    True when the package metadata can't be read, so the install hint is
+    shown rather than dropped.
+    """
+    modules = _nwb_extra_modules()
+    return modules is None or (module or "").partition(".")[0] in modules
 
 
 def _check_versions(name: str, what: str, versions: Mapping[Any, Any]) -> None:
@@ -168,8 +179,8 @@ class SchemaDefinition:
 
         Raises ``ConfigurationError`` if the schema has none, if ``pynwb``
         or an NWB extension it needs is not installed, or if the builder's
-        module fails to import for another reason, such as NWB packages at
-        versions that don't work together.
+        module fails to import for another reason. In that last case the
+        original exception is the cause, so its traceback is kept.
         """
         if self.to_nwb is None:
             raise ConfigurationError(f"Schema {self.schema_id} has no to_nwb builder.")
@@ -178,6 +189,7 @@ class SchemaDefinition:
                 f"Building NWB from {self.schema_id} needs pynwb. {NWB_EXTRA_MESSAGE}"
             )
         module_name, _, function = self.to_nwb.partition(":")
+        failed = f"Could not import {module_name}, the to_nwb builder of {self.schema_id}"
         try:
             module = importlib.import_module(module_name)
         except ModuleNotFoundError as error:
@@ -187,26 +199,28 @@ class SchemaDefinition:
                 raise ConfigurationError(
                     f"Schema {self.schema_id} to_nwb names {module_name}, which does not exist."
                 ) from None
-            missing = (error.name or "").partition(".")[0]
-            hint = f" {NWB_EXTRA_MESSAGE}" if missing in _nwb_extra_modules() else ""
+            if error.name is None:
+                raise ConfigurationError(f"{failed}: {error}") from error
+            hint = f" {NWB_EXTRA_MESSAGE}" if _from_nwb_extra(error.name) else ""
             raise ConfigurationError(
                 f"Building NWB from {self.schema_id} needs {error.name}, which is not "
                 f"installed.{hint}"
             ) from None
         except ImportError as error:
-            # Such as "cannot import name X": pynwb, hdmf, and the ndx packages
-            # installed at versions that don't match.
-            raise ConfigurationError(
-                f"Could not import {module_name}, the to_nwb builder of {self.schema_id}: "
-                f"{error}. The NWB packages may be at incompatible versions; "
-                f"reinstall them with: pip install --upgrade 'metarelay[nwb]'"
-            ) from None
+            # Such as "cannot import name X from pynwb": pynwb, hdmf, and the
+            # ndx packages installed at versions that don't match. From any
+            # other module it is a bug in that module, so only name it.
+            hint = (
+                ". The NWB packages may be at incompatible versions; reinstall them "
+                "with: pip install --upgrade 'metarelay[nwb]'"
+                if error.name and _from_nwb_extra(error.name)
+                else ""
+            )
+            raise ConfigurationError(f"{failed}: {error}{hint}") from error
         except Exception as error:
-            raise ConfigurationError(
-                f"Could not import {module_name}, the to_nwb builder of {self.schema_id}: "
-                f"importing it raised {type(error).__name__}. The NWB packages may be at "
-                f"incompatible versions."
-            ) from None
+            # A bug in the builder's module, or in a package it imports. Keep
+            # the original exception as the cause so its traceback shows where.
+            raise ConfigurationError(f"{failed}: {type(error).__name__}: {error}") from error
         builder = getattr(module, function, None)
         if not callable(builder):
             raise ConfigurationError(f"{self.to_nwb} is not a function.")

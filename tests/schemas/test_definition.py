@@ -1,5 +1,6 @@
 """SchemaDefinition: the checks it makes, registering it, and loading to_nwb lazily."""
 
+import importlib.metadata
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -137,18 +138,30 @@ class TestToNwb:
         assert "metarelay[nwb]" not in str(raised.value)
 
     @pytest.mark.parametrize(
-        ("error", "message"),
+        ("error", "message", "hint"),
         [
             (
-                ImportError("cannot import name 'OpticalFiber' from 'ndx_ophys_devices'"),
+                ImportError(
+                    "cannot import name 'OpticalFiber' from 'pynwb.ophys'", name="pynwb.ophys"
+                ),
                 r"cannot import name 'OpticalFiber'.*incompatible versions",
+                True,
             ),
-            (AttributeError("module 'hdmf' has no attribute 'x'"), "raised AttributeError"),
+            (
+                ImportError("cannot import name 'helper' from 'mylab.util'", name="mylab.util"),
+                r"cannot import name 'helper' from 'mylab.util'$",
+                False,
+            ),
+            (
+                NameError("name 'undefined_name' is not defined"),
+                r"NameError: name 'undefined_name' is not defined$",
+                False,
+            ),
         ],
-        ids=["import-error", "other-error"],
+        ids=["nwb-version-mismatch", "import-error-elsewhere", "bug-in-builder"],
     )
-    def test_a_builder_module_that_fails_to_import_raises_configuration_error(
-        self, monkeypatch: pytest.MonkeyPatch, error: Exception, message: str
+    def test_a_builder_module_that_fails_to_import_keeps_the_cause(
+        self, monkeypatch: pytest.MonkeyPatch, error: Exception, message: str, hint: bool
     ) -> None:
         monkeypatch.setattr("importlib.util.find_spec", lambda name: object())
 
@@ -159,7 +172,37 @@ class TestToNwb:
         with pytest.raises(ConfigurationError, match=message) as raised:
             LIGHT_SOURCE.load_to_nwb()
         assert "tests.schemas.sample_schema_nwb" in str(raised.value)
-        assert raised.value.__cause__ is None and raised.value.__suppress_context__
+        assert raised.value.__cause__ is error
+        assert ("metarelay[nwb]" in str(raised.value)) is hint
+
+    def test_a_missing_module_without_a_name_is_reported_as_is(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr("importlib.util.find_spec", lambda name: object())
+
+        def fail(name: str) -> None:
+            raise ModuleNotFoundError("No module named 'x'")
+
+        monkeypatch.setattr("importlib.import_module", fail)
+        with pytest.raises(ConfigurationError, match="No module named 'x'") as raised:
+            LIGHT_SOURCE.load_to_nwb()
+        assert "None" not in str(raised.value)
+
+    def test_unreadable_metadata_still_shows_the_hint(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr("importlib.util.find_spec", lambda name: object())
+
+        def no_metadata(name: str) -> None:
+            raise importlib.metadata.PackageNotFoundError(name)
+
+        def fail(name: str) -> None:
+            raise ModuleNotFoundError("No module named 'ndx_anything'", name="ndx_anything")
+
+        monkeypatch.setattr("importlib.metadata.requires", no_metadata)
+        monkeypatch.setattr("importlib.import_module", fail)
+        with pytest.raises(ConfigurationError, match=r"needs ndx_anything, .*metarelay\[nwb\]"):
+            LIGHT_SOURCE.load_to_nwb()
 
     def test_a_wrong_builder_path_is_not_blamed_on_the_extra(
         self, monkeypatch: pytest.MonkeyPatch
