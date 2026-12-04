@@ -70,3 +70,11 @@ def test_contributing_keeps_its_relative_link_example(github_links) -> None:
     text = root_file.read_text(encoding="utf-8")
     assert "`[Concepts](concepts.md)`" in text
     assert "`[Concepts](concepts.md)`" in github_links(text, root_file, DOCS / "contributing.md")
+
+
+def test_every_builtin_schema_module_is_in_the_schema_reference() -> None:
+    from metarelay.schemas import MODULES
+
+    reference = (DOCS / "schemas.md").read_text(encoding="utf-8")
+    missing = [name for name in MODULES if f".. automodule:: {name}\n" not in reference]
+    assert not missing, f"Add these to the reference in docs/schemas.md: {missing}"

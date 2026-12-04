@@ -23,6 +23,7 @@ from metarelay.core.errors import (
     PermissionDeniedError,
     ValidationError,
 )
+from metarelay.core.model import SchemaModel
 from metarelay.core.path import ROOT, Container, LogicalPath
 from metarelay.core.preview import (
     Heading,
@@ -35,7 +36,7 @@ from metarelay.core.preview import (
     render_preview,
 )
 from metarelay.core.receipt import FileReceipt, Receipt, SyncIndex
-from metarelay.core.record import Record
+from metarelay.core.record import Record, upgrade_record
 from metarelay.core.registry import SchemaRegistry, SchemaSpec, register_schema
 from metarelay.core.session import Session, StoredRecord
 
@@ -63,6 +64,7 @@ __all__ = [
     "PreviewEdit",
     "Receipt",
     "Record",
+    "SchemaModel",
     "SchemaRegistry",
     "SchemaSpec",
     "Session",
@@ -84,4 +86,5 @@ __all__ = [
     "register_renderer",
     "register_schema",
     "render_preview",
+    "upgrade_record",
 ]

@@ -8,7 +8,7 @@ same for every backend.
 | Concept | What it is |
 | --- | --- |
 | **Record** | A JSON document: `schema_id`, `schema_version`, `record_id`, `context` and `payload`. The payload is checked against its schema when the record is created. |
-| **Schema** | A Pydantic model registered under an ID and version, for example `fiber_photometry.implant` v1. It must set `extra="forbid"` or `"allow"`, so unknown keys are never dropped silently. |
+| **Schema** | A Pydantic model registered under an ID and version, for example `fiber_photometry.implant` v1. It must set `extra="forbid"` or `"allow"`, so unknown keys are never dropped silently. A `SchemaDefinition` registers every version of a schema with the migrations between them. Records are never upgraded on their own: `upgrade_record` does it when you ask. See [Schemas](schemas.md). |
 | **Destination** | A URI that picks the backend: `file:///…`, `labarchives://…`, `elabftw://…`, `github://…`. |
 | **Session** | An open connection to one destination. `connect(uri)` returns one. |
 | **Container** | Where records live, named by a **LogicalPath** such as `("Fiber study", "Cohort A")`. Each backend maps it to what it has: folders, notebook pages, eLabFTW categories and entries. Only `ensure_container` creates one; listing, reading or writing a missing container raises `NotFoundError`, so a typo isn't mistaken for an empty container. `ensure_container(path, holds_records=True)` asks for a container that holds only records (a notebook page where the backend has one). |

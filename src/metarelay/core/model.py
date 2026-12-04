@@ -18,7 +18,13 @@ from pydantic import ConfigDict
 
 from metarelay.core.errors import ValidationError
 
-__all__ = ["MetaRelayModel", "TranslatesValidationErrors", "describe_errors", "translate"]
+__all__ = [
+    "MetaRelayModel",
+    "SchemaModel",
+    "TranslatesValidationErrors",
+    "describe_errors",
+    "translate",
+]
 
 
 def describe_errors(error: pydantic.ValidationError, what: str) -> str:
@@ -90,3 +96,24 @@ class MetaRelayModel(TranslatesValidationErrors, pydantic.BaseModel):
     """A frozen model that rejects unknown fields and raises only our errors."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class SchemaModel(MetaRelayModel):
+    """The base for payload models: what ``register_schema`` requires, and more.
+
+    Subclass it for a schema's models and the nested models inside them:
+
+    - ``extra="forbid"``: an unknown key is an error, never dropped.
+    - frozen, like every MetaRelay model.
+    - ``allow_inf_nan=False``: NaN and infinity are refused when the model is
+      built, since JSON can't store them.
+    - ``use_attribute_docstrings=True``: a docstring under a field becomes its
+      description, in the JSON Schema export and the docs.
+    - errors are ``metarelay.ValidationError``.
+
+    Plain pydantic models that set ``extra`` work too.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid", frozen=True, allow_inf_nan=False, use_attribute_docstrings=True
+    )
