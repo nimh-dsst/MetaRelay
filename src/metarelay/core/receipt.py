@@ -16,6 +16,7 @@ A receipt holds two different fingerprints:
 from __future__ import annotations
 
 import json
+import warnings
 from datetime import datetime
 from typing import Literal, Protocol
 
@@ -143,7 +144,16 @@ class SyncIndex(TranslatesValidationErrors, pydantic.BaseModel):
         Reading the session's ``destination_id`` can touch its storage, so
         with a session this can raise the session's errors (a local folder's
         ``PermissionDeniedError``, say).
+
+        Warns if ``destination`` is a ``file://`` URI string: that lookup
+        can't follow the folder if it moves.
         """
+        _warn_if_local_uri(destination)
+        return self._find(destination, path, record_id)
+
+    def _find(
+        self, destination: str | _Connected, path: LogicalPath, record_id: str
+    ) -> Receipt | None:
         uri = destination if isinstance(destination, str) else destination.destination
         found = self.receipts.get(receipt_key(uri, path, record_id))
         destination_id = getattr(destination, "destination_id", None)
@@ -171,7 +181,8 @@ class SyncIndex(TranslatesValidationErrors, pydantic.BaseModel):
 
     def remove(self, destination: str | _Connected, path: LogicalPath, record_id: str) -> None:
         """Forget the receipt ``get`` would return for these arguments."""
-        found = self.get(destination, path, record_id)
+        _warn_if_local_uri(destination)
+        found = self._find(destination, path, record_id)
         if found is not None:
             del self.receipts[found.key]
 
@@ -192,3 +203,15 @@ class SyncIndex(TranslatesValidationErrors, pydantic.BaseModel):
             and receipt.record_id == record_id
             and receipt.container.path == path
         ]
+
+
+def _warn_if_local_uri(destination: str | _Connected) -> None:
+    """Warn when a local folder is looked up by URI, which can't follow a move."""
+    if isinstance(destination, str) and destination[:7].lower() == "file://":
+        warnings.warn(
+            "Looking up a file:// receipt by URI finds it only while the folder "
+            "stays at that path. Pass the session instead, so the receipt is "
+            "still found after the folder moves.",
+            UserWarning,
+            stacklevel=3,
+        )

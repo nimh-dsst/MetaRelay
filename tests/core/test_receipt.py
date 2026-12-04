@@ -65,17 +65,33 @@ def test_preview_checksum_is_stable() -> None:
 
 def test_sync_index_keys_by_destination_path_and_id() -> None:
     index = SyncIndex()
-    local = make_receipt(destination="file:///tmp/x")
+    labarchives = make_receipt(destination="labarchives://api.example.org")
     github = make_receipt(destination="github://lab/repo@main/meta")
-    index.put(local)
+    index.put(labarchives)
     index.put(github)
     path = LogicalPath(("Study", "M1"))
-    assert index.get("file:///tmp/x", path, "fiber-1") == local
+    assert index.get("labarchives://api.example.org", path, "fiber-1") == labarchives
     assert index.get("github://lab/repo@main/meta", path, "fiber-1") == github
-    assert index.get("file:///tmp/x", path, "other") is None
+    assert index.get("labarchives://api.example.org", path, "other") is None
 
-    index.remove("file:///tmp/x", path, "fiber-1")
-    assert index.get("file:///tmp/x", path, "fiber-1") is None
+    index.remove("labarchives://api.example.org", path, "fiber-1")
+    assert index.get("labarchives://api.example.org", path, "fiber-1") is None
+
+
+def test_looking_up_a_local_folder_by_uri_warns() -> None:
+    import warnings
+
+    index = SyncIndex()
+    index.put(make_local("file:///old/place"))
+    with pytest.warns(UserWarning, match="Pass the session instead") as caught:
+        assert index.get("FILE:///old/place", STUDY_M1, "fiber-1") is not None
+        index.remove("file:///old/place", STUDY_M1, "fiber-1")
+    assert len(caught) == 2
+    assert all(warning.filename == __file__ for warning in caught)  # points at the caller
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        index.get(_Folder("file:///old/place"), STUDY_M1, "fiber-1")
+        index.get("github://lab/repo@main/meta", STUDY_M1, "fiber-1")
 
 
 def test_keys_cannot_collide_through_separator_characters() -> None:
@@ -117,7 +133,8 @@ def test_session_finds_its_receipt_after_the_folder_moves() -> None:
     moved = _Folder("file:///new/place")
     assert index.get(moved, STUDY_M1, "fiber-1") == saved
     # A bare URI can't know the folder's ID: only the exact URI matches.
-    assert index.get("file:///new/place", STUDY_M1, "fiber-1") is None
+    with pytest.warns(UserWarning):
+        assert index.get("file:///new/place", STUDY_M1, "fiber-1") is None
     # Another folder, or another record, is not a match.
     assert index.get(_Folder("file:///new/place", "folder-2"), STUDY_M1, "fiber-1") is None
     assert index.get(moved, STUDY_M1, "fiber-2") is None
@@ -132,8 +149,9 @@ def test_receipt_under_the_new_uri_replaces_the_one_from_before_the_move() -> No
     index.put(updated)
     assert index.get(_Folder("file:///new/place"), STUDY_M1, "fiber-1") == updated
     # Stale if the folder moved back, so it's gone; other records are kept.
-    assert index.get("file:///old/place", STUDY_M1, "fiber-1") is None
-    assert index.get("file:///old/place", STUDY_M1, "fiber-2") is not None
+    old_place = _Folder("file:///old/place", destination_id=None)
+    assert index.get(old_place, STUDY_M1, "fiber-1") is None
+    assert index.get(old_place, STUDY_M1, "fiber-2") is not None
     assert len(index.receipts) == 2
 
 
