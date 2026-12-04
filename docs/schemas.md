@@ -16,10 +16,19 @@ schemas. Backends move any registered record, wherever its schema lives.
 This is decision D6 in the
 [implementation plan](https://github.com/nimh-dsst/MetaRelay/blob/main/docs/IMPLEMENTATION_PLAN.md#5-open-decisions--risks).
 
-MetaRelay ships the shared device models, aligned to `ndx-ophys-devices`
-0.3.1 (`metarelay.schemas.devices`). Fiber photometry and microscopy come
-next, and both build on the same device models. Until then, register your
-own schemas for the rest.
+MetaRelay ships these schemas:
+
+| Schema ID | Payload model | NWB |
+| --- | --- | --- |
+| `devices.excitation_source`, `devices.pulsed_excitation_source`, `devices.photodetector`, `devices.dichroic_mirror`, `devices.optical_filter`, `devices.band_optical_filter`, `devices.edge_optical_filter`, `devices.optical_fiber`, `devices.optical_lens` | the device models in `metarelay.schemas.devices` | `ndx-ophys-devices` 0.3.1, in `NWBFile.devices` |
+| `fiber_photometry.fiber_photometry` | `FiberPhotometry` | `ndx-fiber-photometry` 0.2.4, in `NWBFile.lab_meta_data` |
+| `subject` | `Subject` | NWB core, as `NWBFile.subject` |
+
+A record is something a lab keeps on its own that NWB also stores on its
+own. Everything else (device models, a fiber's insertion, indicators,
+vectors, injections, table rows) is a nested model inside a record.
+Microscopy comes next, and builds on the same device and subject models.
+Until then, register your own schemas for the rest.
 
 ### The shared device models
 
@@ -42,7 +51,9 @@ validates. The fields the extension requires are marked
 `"x-ndx-required": true` in the JSON Schema. `missing_ndx_fields(payload)`
 lists the ones a payload still lacks, as dotted paths such as
 `model.manufacturer`. The NWB builders refuse a payload until that list is
-empty, with a `ValidationError` naming the fields.
+empty, with a `ValidationError` naming the fields. Each model's JSON Schema
+names its NWB type as `"x-ndx-type"`. A table row, which is not an NWB
+object of its own, has `"x-ndx-row-of"` naming its table's type instead.
 
 Where the models are stricter than the extension: `hemisphere` is only
 `"left"` or `"right"` (describe a bilateral injection as two), lengths,
@@ -62,9 +73,82 @@ The builders are in `metarelay.schemas.devices.nwb`, which needs
 `metarelay[nwb]`. `add_device(payload, nwbfile)` is every device record's
 `to_nwb`: it adds the device to `nwbfile.devices` and its model to
 `nwbfile.device_models`, reusing a model already there under the same name
-if it is the same. `to_ndx(payload)` builds a nested model, such as an
-`Indicator` with its injection and vector, for a modality builder to place
-in its own container.
+if it is the same. `to_ndx(payload, reuse)` builds a nested model, such as
+an `Indicator` with its injection and vector, for a modality builder to
+place in its own container. Pass the same `reuse` dictionary to every call
+for one file, and an object several others link to (one injection behind
+two indicators) is built once and shared, as long as each copy is the
+same. A different object under the same type and name raises
+`ValidationError`.
+
+### Fiber photometry
+
+`metarelay.schemas.fiber_photometry` maps onto `ndx-fiber-photometry`
+0.2.4. That extension takes its devices and biology from
+`ndx-ophys-devices`, so a fiber-photometry setup is several records:
+
+- one `devices.*` record per device: the optical fiber (with its
+  `fiber_insertion`), excitation sources, photodetectors, filters, and the
+  dichroic mirror.
+- one `fiber_photometry.fiber_photometry` record: the `FiberPhotometry`
+  container, with its `fiber_photometry_table` and its
+  `fiber_photometry_indicators`. Each indicator holds the injection that
+  delivered it, and the injection holds its vector.
+- one `subject` record.
+
+Each row of `fiber_photometry_table.rows` is one fiber and one light path.
+Its fields are the table's columns, and it names its devices and its
+indicator by their NWB names. Filters are named the same way, so the
+filter's own record (`devices.band_optical_filter`,
+`devices.edge_optical_filter`, or `devices.optical_filter`) says which kind
+it is, and the row needs no field for that.
+
+Build NWB by adding the device records first, then the fiber-photometry
+record, whose builder finds the devices in `nwbfile.devices`. From the
+[`fiber_photometry_nwb` example](../examples/fiber_photometry_nwb.py):
+
+<!-- example: fiber_photometry_nwb.py#build -->
+```python
+from metarelay.schemas.devices.nwb import add_device
+from metarelay.schemas.fiber_photometry.nwb import add_fiber_photometry
+from metarelay.schemas.subject.nwb import add_subject
+
+for device in devices:  # payloads of devices.* records
+    add_device(device, nwbfile)
+# The fiber-photometry builder finds the devices its rows name in nwbfile.devices.
+add_fiber_photometry(fiber_photometry, nwbfile)
+add_subject(subject, nwbfile)
+```
+
+`add_fiber_photometry` checks that each device a row names is there and of
+the column's type (a pulsed source, or a band or edge filter, fits too),
+and that each row's indicator is one of the record's. It fills NWB's
+`fiber_photometry_virus_injections` and `fiber_photometry_viruses` with the
+injections and vectors the indicators link to, each built once however
+many indicators share it.
+
+Where these models differ from the extension:
+
+- `fiber_photometry_indicators` holds the indicators directly. NWB wraps
+  them in a `FiberPhotometryIndicators` container, which the builder makes.
+- NWB's `fiber_photometry_viruses` and `fiber_photometry_virus_injections`
+  are not fields. They come from the indicators' links, so an injection or
+  vector no indicator links to isn't written.
+- The table has no `commanded_voltage_series` column, and there is no
+  `FiberPhotometryResponseSeries` or `CommandedVoltageSeries` model: those
+  are recorded data, not metadata.
+- NWB needs every row to set the same optional columns, so the builder
+  refuses a table where only some rows set `coordinates`, `notes`, a
+  filter, or the dichroic mirror.
+
+### The subject
+
+`metarelay.schemas.subject` mirrors NWB core's `Subject`, field for field.
+NWB requires none of them. `age` is an ISO 8601 duration, such as `P90D`,
+or a range NWB allows, such as `P90D/P100D`. `sex` is one of `M`, `F`, `U`,
+or `O`, the values DANDI accepts. `weight` is in kilograms (NWB stores
+"0.025 kg"), and `date_of_birth` is a date, which the builder writes as
+midnight in the time zone of the session's start time.
 
 ## Defining a schema
 
@@ -265,7 +349,23 @@ directives sit in `eval-rst` blocks.
    :members:
    :exclude-members: SCHEMAS, NDX_OPHYS_DEVICES, WavelengthRange
 
+.. automodule:: metarelay.schemas.fiber_photometry
+   :members:
+   :exclude-members: SCHEMAS, FIBER_PHOTOMETRY, NDX_FIBER_PHOTOMETRY
+
+.. automodule:: metarelay.schemas.subject
+   :members:
+   :exclude-members: SCHEMAS, SUBJECT, ISO_8601_AGE_PATTERN
+
 .. automodule:: metarelay.schemas.ndx
    :members: NdxModel, ndx_required, metarelay_extension, missing_ndx_fields,
       require_ndx_fields
+
+.. autofunction:: metarelay.schemas.devices.nwb.add_device
+
+.. autofunction:: metarelay.schemas.devices.nwb.to_ndx
+
+.. autofunction:: metarelay.schemas.fiber_photometry.nwb.add_fiber_photometry
+
+.. autofunction:: metarelay.schemas.subject.nwb.add_subject
 ```

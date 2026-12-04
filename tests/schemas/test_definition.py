@@ -115,7 +115,10 @@ class TestToNwb:
         with pytest.raises(ConfigurationError, match=r"needs pynwb\. .*metarelay\[nwb\]"):
             LIGHT_SOURCE.load_to_nwb()
 
-    @pytest.mark.parametrize("missing", ["hdmf", "hdmf.build", "pynwb.ophys"])
+    @pytest.mark.parametrize(
+        "missing",
+        ["hdmf", "hdmf.build", "pynwb.ophys", "ndx_ophys_devices", "ndx_fiber_photometry"],
+    )
     def test_a_missing_nwb_package_names_the_extra(
         self, monkeypatch: pytest.MonkeyPatch, missing: str
     ) -> None:

@@ -37,6 +37,7 @@ elabftw = ["elabapi-python>=6,<7"]
 github = ["httpx>=0.28,<1"]
 # Only for to_nwb builders. Imported when a builder is loaded, never by `import metarelay`.
 nwb = [
+    "ndx-fiber-photometry>=0.2.4,<0.3",
     "ndx-ophys-devices>=0.3.1,<0.4",
     "pynwb>=3.1,<4",
 ]

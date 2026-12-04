@@ -8,7 +8,8 @@ requires are marked with ``ndx_required()``. Only building NWB needs them:
 
 The mark is also in the JSON Schema export, as ``"x-ndx-required": true`` on
 the field, and each model's NDX type as ``"x-ndx-type"``, so tools that don't
-run Python can tell what NWB will need.
+run Python can tell what NWB will need. A model that is one row of an NDX
+table type has ``"x-ndx-row-of"`` naming the table type instead.
 """
 
 from __future__ import annotations
@@ -24,11 +25,13 @@ from metarelay.core.model import SchemaModel
 __all__ = [
     "METARELAY_EXTENSION_KEY",
     "NDX_REQUIRED_KEY",
+    "NDX_ROW_OF_KEY",
     "NDX_TYPE_KEY",
     "NWB_NAME_PATTERN",
     "NdxModel",
     "metarelay_extension",
     "missing_ndx_fields",
+    "ndx_name",
     "ndx_required",
     "require_ndx_fields",
 ]
@@ -42,6 +45,10 @@ METARELAY_EXTENSION_KEY = "x-metarelay-extension"
 NDX_TYPE_KEY = "x-ndx-type"
 """JSON Schema keyword naming the NWB extension type a model maps onto."""
 
+NDX_ROW_OF_KEY = "x-ndx-row-of"
+"""JSON Schema keyword on a model that is one row of an NWB extension table
+type, naming the table type. Such a model has no ``x-ndx-type``."""
+
 NWB_NAME_PATTERN = r"^[^/:]+$"
 """What NWB accepts as an object name: not empty, with no ``/`` or ``:``."""
 
@@ -50,6 +57,9 @@ def _add_ndx_type(schema: dict[str, Any], cls: type) -> None:
     ndx_type = getattr(cls, "ndx_type", None)
     if ndx_type is not None:
         schema[NDX_TYPE_KEY] = ndx_type
+    row_of = getattr(cls, "ndx_row_of", None)
+    if row_of is not None:
+        schema[NDX_ROW_OF_KEY] = row_of
 
 
 class NdxModel(SchemaModel):
@@ -63,6 +73,11 @@ class NdxModel(SchemaModel):
 
     ndx_type: ClassVar[str]
     """The NWB extension type this model maps onto, such as ``"OpticalFiber"``."""
+
+    ndx_row_of: ClassVar[str | None] = None
+    """Set instead of ``ndx_type`` on a model that is one row of an NWB
+    table type, such as ``"FiberPhotometryTable"``. A row is not an NWB
+    object of its own: the table's builder adds it."""
 
     def ndx_fields_given_otherwise(self) -> frozenset[str]:
         """NDX-required fields left empty that this payload supplies another way.
@@ -118,20 +133,33 @@ def _is_ndx_required(field: pydantic.fields.FieldInfo) -> bool:
 def missing_ndx_fields(payload: NdxModel) -> list[str]:
     """The NDX-required fields ``payload`` leaves empty, as dotted paths.
 
-    Looks inside nested models that are set, so a device whose ``model``
-    has no manufacturer gives ``["model.manufacturer"]``. An empty list
-    means NWB can be built from it.
+    Looks inside nested models that are set, and inside lists of them, so a
+    device whose ``model`` has no manufacturer gives
+    ``["model.manufacturer"]`` and a table whose second row has no location
+    gives ``["rows[1].location"]``. A required list that is empty counts as
+    missing, since NWB needs at least one item. An empty result means NWB
+    can be built from it.
     """
     missing: list[str] = []
     given_otherwise = payload.ndx_fields_given_otherwise()
     for name, field in type(payload).model_fields.items():
         value = getattr(payload, name)
-        if value is None:
+        if value is None or (isinstance(value, list | tuple) and not value):
             if _is_ndx_required(field) and name not in given_otherwise:
                 missing.append(name)
         elif isinstance(value, NdxModel):
             missing.extend(f"{name}.{inner}" for inner in missing_ndx_fields(value))
+        elif isinstance(value, list):
+            for index, item in enumerate(value):
+                if isinstance(item, NdxModel):
+                    missing.extend(f"{name}[{index}].{inner}" for inner in missing_ndx_fields(item))
     return missing
+
+
+def ndx_name(payload: NdxModel) -> str:
+    """What ``payload`` maps onto, for messages: its NDX type, or a row of one."""
+    ndx_type = getattr(payload, "ndx_type", None)
+    return ndx_type if ndx_type is not None else f"{payload.ndx_row_of} row"
 
 
 def require_ndx_fields(payload: NdxModel) -> None:
@@ -139,6 +167,6 @@ def require_ndx_fields(payload: NdxModel) -> None:
     missing = missing_ndx_fields(payload)
     if missing:
         raise ValidationError(
-            f"Can't build NWB {payload.ndx_type} from this payload: it needs "
+            f"Can't build NWB {ndx_name(payload)} from this payload: it needs "
             f"{', '.join(missing)}, which the NWB extension requires."
         )

@@ -3,12 +3,12 @@
 A schema module describes each of its schemas once::
 
     IMPLANT = SchemaDefinition(
-        schema_id="fiber_photometry.implant",
+        schema_id="lab.implant",
         models={1: ImplantV1, 2: Implant},
         migrations={1: implant_v1_to_v2},
         examples={1: [{...}], 2: [{...}]},
         ndx=NdxTarget("ndx-fiber-photometry", "0.2.4"),
-        to_nwb="metarelay.schemas.fiber_photometry.nwb:add_implant",
+        to_nwb="lab_schemas.nwb:add_implant",
     )
     SCHEMAS = (IMPLANT,)
 
