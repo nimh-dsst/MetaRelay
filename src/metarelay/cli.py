@@ -12,7 +12,8 @@ Records are validated against registered schemas, so pass ``--import`` with
 the module that registers them (until MetaRelay ships its own schemas).
 
 ``--receipts FILE`` keeps receipts in a JSON file between runs, so updating a
-record you wrote earlier is not reported as a conflict.
+record you wrote earlier is not reported as a conflict. A local folder's
+receipts still match after the folder is moved or renamed.
 
 If someone edited the record's table in the notebook, ``write`` stops and
 lists what changed. ``--accept-edits`` copies those edits into the record,
@@ -197,7 +198,7 @@ def _run(args: argparse.Namespace, session: Session) -> int:
         if args.create_path:
             session.ensure_container(path, holds_records=args.holds_records)
         before = _state_at_destination(session, path, record.record_id)
-        prior = receipts.get(session.destination, path, record.record_id)
+        prior = receipts.get(session, path, record.record_id)
         try:
             receipt = session.write_record(
                 path, record, mode=WriteMode(args.mode), prior_receipt=prior

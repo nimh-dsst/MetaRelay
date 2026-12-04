@@ -12,6 +12,11 @@ conformance suite in CI. Layout under the destination folder::
             ├── index.json           which files here are records; rebuilt if deleted
             └── history.jsonl        one line per write, appended
 
+The destination folder's own ``.metarelay/destination.json`` holds an ID made
+on the first write. It identifies the destination: receipts carry it, so
+``SyncIndex.get(session, ...)`` still finds them after the folder is moved,
+renamed, or mounted at another path.
+
 The conflict token is the SHA-256 of the record's ``.json`` file, so the
 receipt changes with any edit to the file. Conflicts are decided on the
 record's content, so reformatting the JSON by hand is not a conflict.
@@ -80,6 +85,9 @@ PREVIEWS_DIR = "previews"
 record's preview as MetaRelay last wrote it. One file per record, so two
 writers in the same folder can't lose each other's."""
 INDEX_VERSION = 1
+DESTINATION_FILE = "destination.json"
+"""``.metarelay/destination.json`` in the destination folder (not in each
+container): ``{"destination_id": "<hex>"}``. Made on the first write."""
 
 _UNSAFE_CHARS = frozenset('\\:*?"<>|')
 _DEVICE_NAMES = frozenset(
@@ -220,10 +228,25 @@ class LocalSession:
     def __init__(self, root: Path, destination: str) -> None:
         self.root = root
         self._destination = destination
+        with _disk_errors(f"read {root / META_DIR / DESTINATION_FILE}"):
+            self._destination_id = self._load_destination_id()
 
     @property
     def destination(self) -> str:
         return self._destination
+
+    @property
+    def destination_id(self) -> str | None:
+        """The ID stored in the folder, which stays the same when it moves.
+
+        ``None`` until the first write into a folder MetaRelay hasn't written
+        to before. Receipts carry it, so ``SyncIndex.get(session, ...)`` finds
+        them under the folder's old URI.
+        """
+        if self._destination_id is None:  # another writer may have made it since
+            with _disk_errors(f"read {self.root / META_DIR / DESTINATION_FILE}"):
+                self._destination_id = self._load_destination_id()
+        return self._destination_id
 
     # Containers
 
@@ -292,6 +315,8 @@ class LocalSession:
                 ),
             )
             mode = WriteMode(mode)
+            # After the conflict check, so a refused write leaves no ID behind.
+            self._claim_destination_id()
 
             preview = render_preview(record).markdown
             if action is WriteAction.WRITE:
@@ -509,6 +534,7 @@ class LocalSession:
             or (
                 preview_checksum(preview.decode(errors="replace")) if preview is not None else None
             ),
+            destination_id=self.destination_id,
         )
         return StoredRecord(record=record, receipt=receipt)
 
@@ -529,6 +555,47 @@ class LocalSession:
         previews = folder / META_DIR / PREVIEWS_DIR
         previews.mkdir(parents=True, exist_ok=True)
         _write_atomic(previews / record_id, (preview_checksum(preview) + "\n").encode())
+
+    def _load_destination_id(self) -> str | None:
+        where = self.root / META_DIR / DESTINATION_FILE
+        data = _read_optional(where)
+        if data is None:
+            return None
+        try:
+            destination_id = json.loads(data)["destination_id"]
+            if not isinstance(destination_id, str) or not destination_id:
+                raise TypeError("destination_id must be a non-empty string")
+        except (ValueError, KeyError, TypeError) as error:
+            raise ValidationError(
+                f"{where} is damaged. Delete it: MetaRelay makes a new one on the next "
+                "write. Receipts saved for this folder still match while it stays at "
+                "this path."
+            ) from error
+        return destination_id
+
+    def _claim_destination_id(self) -> None:
+        """Make the folder's ID before its first write, so receipts can carry it.
+
+        If only the containers are writable, not the folder itself, the write
+        goes ahead without one: its receipts then match only at this path, as
+        before MetaRelay kept IDs.
+        """
+        if self.destination_id is not None:
+            return
+        meta = self.root / META_DIR
+        content = {"destination_id": uuid.uuid4().hex}
+        with _disk_errors(f"write {meta / DESTINATION_FILE}"):
+            try:
+                meta.mkdir(exist_ok=True)
+                # If another writer made it first, use theirs.
+                with contextlib.suppress(FileExistsError):
+                    _write_atomic(
+                        meta / DESTINATION_FILE,
+                        (json.dumps(content) + "\n").encode(),
+                        exclusive=True,
+                    )
+            except PermissionError:
+                return
 
     def _load_index(self, folder: Path) -> dict[str, list[str]]:
         data = _read_optional(folder / META_DIR / INDEX_FILE)

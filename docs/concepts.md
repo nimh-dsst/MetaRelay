@@ -191,5 +191,25 @@ already exist.
   files.
 - The same folder always gets the same destination URI (`lab data` and
   `lab%20data`, or a symlinked path, are one destination), so receipts match.
+- The folder itself identifies the destination, not its path. The first write
+  stores an ID in the folder's `.metarelay/destination.json`, and every
+  receipt carries it as `destination_id`. Move, rename, or mount the folder
+  somewhere else, and `receipts.get(session, path, record_id)` still finds
+  the receipt saved under the old URI, so the next write is an update, not a
+  conflict. The receipt saved after that write replaces the old one. Pass the
+  session, not `session.destination`: a bare URI only matches receipts saved
+  under that exact URI, and warns. `metarelay write --receipts` does this for
+  you.
+- Don't delete `.metarelay/destination.json`: it is the folder's identity,
+  not a cache like `index.json`. Without it the next write makes a new ID,
+  and receipts saved until then stop following the folder when it moves.
+- Receipts saved before MetaRelay kept these IDs still match while the folder
+  stays where it was. Write once at the old path before moving it.
+- Copies of a folder share its ID, so they are one destination. That is what
+  a folder synced to several computers needs: whichever computer wrote last,
+  its receipt is the one used. For a copy you mean to keep separate, delete
+  the copy's `.metarelay/destination.json` before writing to it. Conflicts
+  are still decided on content, so a record changed in one copy is never
+  overwritten without `force`.
 - `create` is enforced even with two writers. Other modes assume one writer
   per folder at a time.

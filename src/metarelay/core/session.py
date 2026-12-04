@@ -7,6 +7,11 @@ don't inherit from anything. They provide these methods, and
 Every method takes and returns plain data (records, receipts, containers) and
 raises only ``metarelay`` errors.
 
+A session may also have a ``destination_id`` property: an ID the destination
+keeps for itself, for a destination whose URI can change (a local folder that
+moves). It is optional, so it is not part of the protocol. A session that has
+one puts it on every receipt, and ``SyncIndex.get(session, ...)`` uses it.
+
 Only ``ensure_container`` creates containers. Every other method raises
 ``NotFoundError`` for a container that doesn't exist, so a typo in a path is
 reported instead of looking like an empty container.
