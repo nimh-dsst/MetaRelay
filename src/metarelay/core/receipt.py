@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
-from typing import Literal
+from typing import Literal, Protocol
 
 import pydantic
 from pydantic import ConfigDict, Field, field_validator
@@ -27,6 +27,13 @@ from metarelay.core.model import MetaRelayModel, TranslatesValidationErrors
 from metarelay.core.path import Container, LogicalPath
 
 __all__ = ["FileReceipt", "Receipt", "SyncIndex", "receipt_key"]
+
+
+class _Connected(Protocol):
+    """A session, as ``SyncIndex.get`` uses it: its URI and, optionally, its ID."""
+
+    @property
+    def destination(self) -> str: ...
 
 
 def _now() -> datetime:
@@ -73,6 +80,13 @@ class Receipt(MetaRelayModel):
     backend_ids: dict[str, str] = Field(default_factory=dict)
     """Backend-specific IDs, for example LabArchives' ``page_id`` and
     ``attachment_entry_id``."""
+    destination_id: str | None = None
+    """An ID the destination keeps for itself, for backends whose URI can
+    change while the destination stays the same. A local folder can be moved
+    or mounted at another path, so the local backend stores an ID inside it
+    (``.metarelay/destination.json``). ``SyncIndex.get`` uses it to find
+    this receipt after a move. ``None`` for backends whose URI names a
+    server, and for receipts made before MetaRelay kept these."""
     synced_at: datetime = Field(default_factory=_now)
 
     _normalize_destination = field_validator("destination")(validate_destination)
@@ -110,11 +124,57 @@ class SyncIndex(TranslatesValidationErrors, pydantic.BaseModel):
     index_version: Literal[1] = 1
     receipts: dict[str, Receipt] = Field(default_factory=dict)
 
-    def get(self, destination: str, path: LogicalPath, record_id: str) -> Receipt | None:
-        return self.receipts.get(receipt_key(destination, path, record_id))
+    def get(
+        self, destination: str | _Connected, path: LogicalPath, record_id: str
+    ) -> Receipt | None:
+        """The receipt for ``record_id`` at ``path`` in ``destination``, if any.
+
+        Pass the session rather than ``session.destination`` so receipts are
+        still found after a local folder moves. With a session, a receipt
+        saved under another URI is returned when it carries the session's
+        ``destination_id``: the same folder, mounted somewhere else.
+        """
+        uri = destination if isinstance(destination, str) else destination.destination
+        found = self.receipts.get(receipt_key(uri, path, record_id))
+        destination_id = getattr(destination, "destination_id", None)
+        if found is not None or destination_id is None:
+            return found
+        return self._moved(destination_id, path, record_id)
 
     def put(self, receipt: Receipt) -> None:
+        """Keep ``receipt``, replacing the one for the same record.
+
+        A receipt for the same record saved under the destination's old URI
+        (same ``destination_id``) is dropped: it describes the folder before
+        it moved, and would be stale if the folder moved back.
+        """
+        if receipt.destination_id is not None:
+            for stale in self._same_record(
+                receipt.destination_id, receipt.container.path, receipt.record_id
+            ):
+                del self.receipts[stale.key]
         self.receipts[receipt.key] = receipt
 
-    def remove(self, destination: str, path: LogicalPath, record_id: str) -> None:
-        self.receipts.pop(receipt_key(destination, path, record_id), None)
+    def remove(self, destination: str | _Connected, path: LogicalPath, record_id: str) -> None:
+        """Forget the receipt ``get`` would return for these arguments."""
+        found = self.get(destination, path, record_id)
+        if found is not None:
+            del self.receipts[found.key]
+
+    def _moved(self, destination_id: str, path: LogicalPath, record_id: str) -> Receipt | None:
+        """The receipt for this record in the destination with this ID, under any URI.
+
+        If several match (copies of a folder are out of scope, but a receipts
+        file can hold one), the most recent wins.
+        """
+        matches = self._same_record(destination_id, path, record_id)
+        return max(matches, key=lambda receipt: receipt.synced_at, default=None)
+
+    def _same_record(self, destination_id: str, path: LogicalPath, record_id: str) -> list[Receipt]:
+        return [
+            receipt
+            for receipt in self.receipts.values()
+            if receipt.destination_id == destination_id
+            and receipt.record_id == record_id
+            and receipt.container.path == path
+        ]

@@ -94,6 +94,91 @@ def test_equivalent_destination_spellings_find_the_same_receipt() -> None:
     assert found.destination == "labarchives://api.example.org"
 
 
+class _Folder:
+    """A session as SyncIndex.get sees it: a URI and the folder's own ID."""
+
+    def __init__(self, destination: str, destination_id: str | None = "folder-1") -> None:
+        self.destination = destination
+        self.destination_id = destination_id
+
+
+STUDY_M1 = LogicalPath(("Study", "M1"))
+
+
+def make_local(destination: str, destination_id: str | None = "folder-1", **update) -> Receipt:
+    receipt = make_receipt(destination=destination)
+    return receipt.model_copy(update={"destination_id": destination_id, **update})
+
+
+def test_session_finds_its_receipt_after_the_folder_moves() -> None:
+    index = SyncIndex()
+    saved = make_local("file:///old/place")
+    index.put(saved)
+    moved = _Folder("file:///new/place")
+    assert index.get(moved, STUDY_M1, "fiber-1") == saved
+    # A bare URI can't know the folder's ID: only the exact URI matches.
+    assert index.get("file:///new/place", STUDY_M1, "fiber-1") is None
+    # Another folder, or another record, is not a match.
+    assert index.get(_Folder("file:///new/place", "folder-2"), STUDY_M1, "fiber-1") is None
+    assert index.get(moved, STUDY_M1, "fiber-2") is None
+    assert index.get(moved, LogicalPath(("Study",)), "fiber-1") is None
+
+
+def test_receipt_under_the_new_uri_replaces_the_one_from_before_the_move() -> None:
+    index = SyncIndex()
+    index.put(make_local("file:///old/place"))
+    index.put(make_local("file:///old/place", record_id="fiber-2"))
+    updated = make_local("file:///new/place", checksum="def")
+    index.put(updated)
+    assert index.get(_Folder("file:///new/place"), STUDY_M1, "fiber-1") == updated
+    # Stale if the folder moved back, so it's gone; other records are kept.
+    assert index.get("file:///old/place", STUDY_M1, "fiber-1") is None
+    assert index.get("file:///old/place", STUDY_M1, "fiber-2") is not None
+    assert len(index.receipts) == 2
+
+
+def test_exact_uri_wins_and_the_newest_moved_receipt_is_used() -> None:
+    from datetime import timedelta
+
+    index = SyncIndex()
+    older = make_local("file:///a")
+    newer = make_local("file:///b", checksum="new")
+    newer = newer.model_copy(update={"synced_at": older.synced_at + timedelta(hours=1)})
+    # Loaded from a file, so put's cleanup never saw both.
+    index.receipts = {older.key: older, newer.key: newer}
+    assert index.get(_Folder("file:///a"), STUDY_M1, "fiber-1") == older
+    assert index.get(_Folder("file:///c"), STUDY_M1, "fiber-1") == newer
+
+
+def test_receipts_saved_before_destination_ids_still_match() -> None:
+    # A receipts file from before destination_id existed has no such field.
+    receipt = make_receipt(destination="file:///tmp/x")
+    old = json.loads(receipt.model_dump_json())
+    del old["destination_id"]
+    index = SyncIndex.model_validate_json(json.dumps({"receipts": {receipt.key: old}}))
+    found = index.get(_Folder("file:///tmp/x"), STUDY_M1, "fiber-1")
+    assert found is not None and found.destination_id is None
+    # The first write after the upgrade replaces it in place.
+    index.put(make_local("file:///tmp/x"))
+    assert len(index.receipts) == 1
+
+
+def test_receipts_without_an_id_are_keyed_by_uri_only() -> None:
+    index = SyncIndex()
+    github = make_local("github://lab/repo@main/meta", destination_id=None)
+    index.put(github)
+    session = _Folder("github://lab/repo@main/other", destination_id=None)
+    assert index.get(session, STUDY_M1, "fiber-1") is None
+    assert index.get(_Folder("github://lab/repo@main/meta", None), STUDY_M1, "fiber-1") == github
+
+
+def test_remove_with_a_session_forgets_the_moved_receipt() -> None:
+    index = SyncIndex()
+    index.put(make_local("file:///old/place"))
+    index.remove(_Folder("file:///new/place"), STUDY_M1, "fiber-1")
+    assert index.receipts == {}
+
+
 # Every public model loaded from bad data raises metarelay.ValidationError,
 # never pydantic's. Add a row whenever a new escape is found.
 GOOD_RECEIPT = json.loads(make_receipt().model_dump_json())

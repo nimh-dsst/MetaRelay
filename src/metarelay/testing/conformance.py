@@ -271,6 +271,10 @@ class BackendConformance:
 
         # The receipt describes the write.
         assert receipt.destination == session.destination
+        # A session with an ID of its own (a local folder) puts it on every
+        # receipt, so SyncIndex.get(session, ...) finds them after a move.
+        destination_id = getattr(session, "destination_id", None)
+        assert receipt.destination_id == stored.receipt.destination_id == destination_id
         assert receipt.container.path == container
         assert receipt.record_id == record.record_id
         assert receipt.schema_id == record.schema_id

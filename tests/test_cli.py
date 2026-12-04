@@ -67,6 +67,20 @@ def test_receipts_file_allows_updates(dest: str, record_file, tmp_path: Path) ->
     assert len(json.loads(Path(receipts).read_text())["receipts"]) == 1
 
 
+def test_receipts_file_survives_moving_the_folder(
+    dest: str, record_file, tmp_path: Path, capsys
+) -> None:
+    receipts = tmp_path / "receipts.json"
+    main(["mkdir", dest, "Study"])
+    assert main(["write", dest, "Study", record_file(400), "--receipts", str(receipts)]) == 0
+    moved = (tmp_path / "dest").rename(tmp_path / "moved")
+
+    args = ["write", moved.as_uri(), "Study", record_file(200), "--receipts", str(receipts)]
+    assert main(args) == 0, capsys.readouterr().err
+    saved = json.loads(receipts.read_text())["receipts"]
+    assert [receipt["destination"] for receipt in saved.values()] == [moved.as_uri()]
+
+
 def test_errors_are_short_messages(dest: str, capsys) -> None:
     assert main(["read", dest, "Study", "fiber-1"]) == 1
     assert capsys.readouterr().err.startswith("metarelay: ")
