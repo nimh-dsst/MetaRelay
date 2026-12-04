@@ -133,12 +133,26 @@ class SyncIndex(TranslatesValidationErrors, pydantic.BaseModel):
         still found after a local folder moves. With a session, a receipt
         saved under another URI is returned when it carries the session's
         ``destination_id``: the same folder, mounted somewhere else.
+
+        Copies of a folder share its ID, so they count as one destination: a
+        folder synced to several computers (OneDrive, Dropbox, a network
+        drive mounted at different paths) uses the receipt from whichever
+        wrote last. To make a copy a destination of its own, delete its
+        ``.metarelay/destination.json`` before writing to it.
+
+        Reading the session's ``destination_id`` can touch its storage, so
+        with a session this can raise the session's errors (a local folder's
+        ``PermissionDeniedError``, say).
         """
         uri = destination if isinstance(destination, str) else destination.destination
         found = self.receipts.get(receipt_key(uri, path, record_id))
         destination_id = getattr(destination, "destination_id", None)
-        if found is not None or destination_id is None:
+        if destination_id is None:
             return found
+        if found is not None and found.destination_id in {None, destination_id}:
+            return found
+        # Under this URI there is none, or one for another folder that used
+        # to be here: look for this folder's own receipt under another URI.
         return self._moved(destination_id, path, record_id)
 
     def put(self, receipt: Receipt) -> None:

@@ -201,8 +201,11 @@ already exist.
   under that exact URI. `metarelay write --receipts` does this for you.
 - Receipts saved before MetaRelay kept these IDs still match while the folder
   stays where it was. Write once at the old path before moving it.
-- Copies of a folder share its ID. A receipt for one copy can be used on the
-  other, but conflicts are still decided on content: a record changed in
-  the copy is never overwritten without `force`.
+- Copies of a folder share its ID, so they are one destination. That is what
+  a folder synced to several computers needs: whichever computer wrote last,
+  its receipt is the one used. For a copy you mean to keep separate, delete
+  the copy's `.metarelay/destination.json` before writing to it. Conflicts
+  are still decided on content, so a record changed in one copy is never
+  overwritten without `force`.
 - `create` is enforced even with two writers. Other modes assume one writer
   per folder at a time.

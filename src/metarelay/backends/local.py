@@ -282,7 +282,6 @@ class LocalSession:
         path = _nfc_path(path)
         folder = self._walk(path, create=False)
         record_id = check_local_name(record.record_id, "Record ID")
-        self._claim_destination_id()
         json_name, md_name = f"{record_id}.json", f"{record_id}.md"
         if _name_problem(json_name):
             raise ValidationError(f"Record ID {record_id!r} is too long to use as a file name.")
@@ -316,6 +315,8 @@ class LocalSession:
                 ),
             )
             mode = WriteMode(mode)
+            # After the conflict check, so a refused write leaves no ID behind.
+            self._claim_destination_id()
 
             preview = render_preview(record).markdown
             if action is WriteAction.WRITE:
@@ -595,7 +596,6 @@ class LocalSession:
                     )
             except PermissionError:
                 return
-            self._destination_id = self._load_destination_id()
 
     def _load_index(self, folder: Path) -> dict[str, list[str]]:
         data = _read_optional(folder / META_DIR / INDEX_FILE)

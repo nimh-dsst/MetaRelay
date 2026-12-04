@@ -491,6 +491,73 @@ def test_receipts_survive_moving_the_folder(tmp_path: Path, make_record) -> None
     assert moved.read_record(STUDY, "fiber-1").record.payload["diameter_um"] == 200
 
 
+def test_a_synced_folder_is_one_destination(tmp_path: Path, make_record) -> None:
+    # One folder synced to two computers, mounted at a different path on each,
+    # with one receipts file (kept in the synced workspace).
+    first, second = tmp_path / "laptop", tmp_path / "desktop"
+    first.mkdir()
+    laptop = connect(first.as_uri())
+    laptop.ensure_container(STUDY)
+    receipts = SyncIndex()
+    receipts.put(laptop.write_record(STUDY, make_record(diameter_um=400)))
+    shutil.copytree(first, second)  # the sync
+
+    desktop = connect(second.as_uri())
+    prior = receipts.get(desktop, STUDY, "fiber-1")
+    receipts.put(desktop.write_record(STUDY, make_record(diameter_um=300), prior_receipt=prior))
+    shutil.rmtree(first)
+    shutil.copytree(second, first)  # the sync back
+
+    prior = receipts.get(laptop, STUDY, "fiber-1")
+    receipts.put(laptop.write_record(STUDY, make_record(diameter_um=200), prior_receipt=prior))
+    assert len(receipts.receipts) == 1
+
+
+def test_deleting_a_copys_id_makes_it_a_destination_of_its_own(tmp_path: Path, make_record) -> None:
+    original = tmp_path / "a"
+    original.mkdir()
+    session = connect(original.as_uri())
+    session.ensure_container(STUDY)
+    receipts = SyncIndex()
+    receipts.put(session.write_record(STUDY, make_record(diameter_um=400)))
+    copy = Path(shutil.copytree(original, tmp_path / "b"))
+    (copy / ".metarelay" / "destination.json").unlink()
+
+    separate = connect(copy.as_uri())
+    receipts.put(separate.write_record(STUDY, make_record(diameter_um=400)))
+    assert separate.destination_id not in {None, session.destination_id}
+    assert len(receipts.receipts) == 2
+    prior = receipts.get(session, STUDY, "fiber-1")
+    session.write_record(STUDY, make_record(diameter_um=200), prior_receipt=prior)
+
+
+def test_two_writers_making_the_id_at_once_agree(tmp_path: Path, make_record, monkeypatch) -> None:
+    import metarelay.backends.local as local
+
+    session = connect(tmp_path.as_uri())
+    session.ensure_container(STUDY)
+    theirs = {"destination_id": "made-by-the-other-writer"}
+    real_write = local._write_atomic
+
+    def other_writer_first(target: Path, data: bytes, *, exclusive: bool = False) -> None:
+        if target.name == "destination.json" and not target.exists():
+            target.write_text(json.dumps(theirs))  # the other writer, just in time
+        real_write(target, data, exclusive=exclusive)
+
+    monkeypatch.setattr(local, "_write_atomic", other_writer_first)
+    receipt = session.write_record(STUDY, make_record())
+    assert receipt.destination_id == session.destination_id == theirs["destination_id"]
+    assert json.loads((tmp_path / ".metarelay" / "destination.json").read_text()) == theirs
+
+
+def test_a_refused_write_makes_no_id(tmp_path: Path, make_record) -> None:
+    (tmp_path / "Study").mkdir()
+    (tmp_path / "Study" / "fiber-1.json").write_text(make_record(diameter_um=1).model_dump_json())
+    with pytest.raises(ConflictError):
+        connect(tmp_path.as_uri()).write_record(STUDY, make_record(diameter_um=2))
+    assert not (tmp_path / ".metarelay").exists()
+
+
 def test_a_copied_folder_still_refuses_changes_made_there(tmp_path: Path, make_record) -> None:
     # Copies share the ID (detecting them is out of scope), but conflicts are
     # still decided on content, so a copy edited elsewhere is never overwritten.

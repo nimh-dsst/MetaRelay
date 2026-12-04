@@ -150,6 +150,19 @@ def test_exact_uri_wins_and_the_newest_moved_receipt_is_used() -> None:
     assert index.get(_Folder("file:///c"), STUDY_M1, "fiber-1") == newer
 
 
+def test_receipt_of_another_folder_at_the_same_uri_is_not_used() -> None:
+    # /x was renamed to /y, and a new folder was made at /x.
+    index = SyncIndex()
+    old_folder = make_local("file:///x", destination_id="folder-1")
+    index.receipts[old_folder.key] = old_folder
+    assert index.get(_Folder("file:///x", "folder-2"), STUDY_M1, "fiber-1") is None
+    assert index.get(_Folder("file:///y", "folder-1"), STUDY_M1, "fiber-1") == old_folder
+    # The new folder's own receipt, once saved, replaces the old one there.
+    new_folder = make_local("file:///x", destination_id="folder-2")
+    index.put(new_folder)
+    assert index.get(_Folder("file:///x", "folder-2"), STUDY_M1, "fiber-1") == new_folder
+
+
 def test_receipts_saved_before_destination_ids_still_match() -> None:
     # A receipts file from before destination_id existed has no such field.
     receipt = make_receipt(destination="file:///tmp/x")
