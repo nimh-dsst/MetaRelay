@@ -65,8 +65,11 @@ class SchemaRegistry:
     def register(self, schema_id: str, version: int, model: type[pydantic.BaseModel]) -> SchemaSpec:
         """Register ``model`` as the payload model for ``schema_id`` at ``version``.
 
-        Registering the same model twice is a no-op. Registering a different
-        model under an existing ID and version raises ``ConfigurationError``.
+        Registering the same model twice is a no-op, and so is registering it
+        again after its module was re-imported (Streamlit and notebooks do
+        that): a class with the same module, name, and JSON Schema keeps the
+        first spec. Registering a different model under an existing ID and
+        version raises ``ConfigurationError``.
 
         The model, and every model nested in it, must:
 
@@ -85,7 +88,7 @@ class SchemaRegistry:
         key = (schema_id, version)
         existing = self._specs.get(key)
         if existing is not None:
-            if existing.model is model:
+            if existing.model is model or _same_model(existing.model, model):
                 return existing
             raise ConfigurationError(
                 f"Schema {schema_id} v{version} is already registered with "
@@ -310,6 +313,14 @@ def check_schema_id(schema_id: str) -> None:
             f"Schema ID {schema_id!r} must be lowercase dotted names, "
             "for example 'fiber_photometry.implant'."
         )
+
+
+def _same_model(first: type[pydantic.BaseModel], second: type[pydantic.BaseModel]) -> bool:
+    """Whether ``second`` is ``first`` re-imported: same module, name, and JSON Schema."""
+    return (first.__module__, first.__qualname__) == (
+        second.__module__,
+        second.__qualname__,
+    ) and first.model_json_schema() == second.model_json_schema()
 
 
 def _check_schema_model(model: type[pydantic.BaseModel]) -> None:

@@ -41,6 +41,35 @@ def test_registering_a_different_model_under_the_same_version_fails() -> None:
         registry.register("app.thing", 1, OtherPayload)
 
 
+def _reloaded(model: type[pydantic.BaseModel], **fields: Any) -> type[pydantic.BaseModel]:
+    """A new class with ``model``'s module and name, as re-importing its module makes."""
+    copy = pydantic.create_model(  # type: ignore[call-overload]
+        model.__name__,
+        __config__=pydantic.ConfigDict(extra="forbid"),
+        **(fields or {"name": (str, ...)}),
+    )
+    copy.__module__, copy.__qualname__ = model.__module__, model.__qualname__
+    return copy
+
+
+def test_registering_a_reloaded_model_keeps_the_first_spec() -> None:
+    # Streamlit and notebooks re-import a module: same model, new class.
+    registry = SchemaRegistry()
+    first = registry.register("app.thing", 1, Payload)
+    again = _reloaded(Payload)
+    assert again is not Payload
+    assert registry.register("app.thing", 1, again) is first
+    assert registry.get("app.thing", 1).model is Payload
+
+
+def test_a_changed_model_with_the_same_name_is_still_refused() -> None:
+    registry = SchemaRegistry()
+    registry.register("app.thing", 1, Payload)
+    changed = _reloaded(Payload, title=(str, ...))
+    with pytest.raises(ConfigurationError, match="already registered"):
+        registry.register("app.thing", 1, changed)
+
+
 def test_versions_are_independent() -> None:
     registry = SchemaRegistry()
     registry.register("app.thing", 1, Payload)
