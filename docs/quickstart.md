@@ -91,7 +91,7 @@ def write(
         ConflictError: If the record changed at the destination since then,
             unless ``force`` is set.
     """
-    prior = receipts.get(session.destination, where, record.record_id)
+    prior = receipts.get(session, where, record.record_id)
     try:
         receipt = session.write_record(where, record, prior_receipt=prior)
     except ConflictError:

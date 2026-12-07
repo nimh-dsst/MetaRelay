@@ -81,7 +81,9 @@ receipt = session.write_record(where, record, prior_receipt=prior)
 4. `open()` (`backends/local.py`) checks that the folder exists, resolves
    symlinks, and returns a `LocalSession` whose destination is the folder's
    one canonical URI. Receipts are keyed by that URI, so every spelling of
-   the same folder finds the same receipts.
+   the same folder finds the same receipts. The session also reads the
+   folder's `destination_id` from `.metarelay/destination.json` (made on the
+   first write), so receipts are still found after the folder moves.
 5. Before the write, **`Record(...)`** (`core/record.py`) validated the
    envelope and passed the payload to
    `default_registry.validate_payload` (`core/registry.py`), which stored it
@@ -113,9 +115,12 @@ receipt = session.write_record(where, record, prior_receipt=prior)
 10. `write_record` reads the record back and returns its **`Receipt`**
     (`core/receipt.py`): destination, container, record ID, schema,
     `checksum`, the backend's `conflict_token` (here the SHA-256 of the
-    `.json` file), and `preview_checksum`.
+    `.json` file), `preview_checksum`, and the folder's `destination_id`.
 11. The caller keeps it with `SyncIndex.put(receipt)`, keyed by destination,
-    path, and record ID, and passes it as `prior_receipt` next time.
+    path, and record ID, and next time passes
+    `SyncIndex.get(session, path, record_id)` as `prior_receipt`. Given the
+    session, `get` falls back to a receipt with the same `destination_id`
+    saved under an older URI.
 
 LabArchives follows the same steps from step 6, with notebook pages for
 folders and entries for files. Its login replaces steps 3 and 4:
