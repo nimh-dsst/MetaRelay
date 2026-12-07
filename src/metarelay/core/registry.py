@@ -316,11 +316,16 @@ def check_schema_id(schema_id: str) -> None:
 
 
 def _same_model(first: type[pydantic.BaseModel], second: type[pydantic.BaseModel]) -> bool:
-    """Whether ``second`` is ``first`` re-imported: same module, name, and JSON Schema."""
-    return (first.__module__, first.__qualname__) == (
-        second.__module__,
-        second.__qualname__,
-    ) and first.model_json_schema() == second.model_json_schema()
+    """Whether ``second`` is ``first`` re-imported: same module, name, and JSON Schema.
+
+    A model without a JSON Schema can't be compared, so it counts as different.
+    """
+    if (first.__module__, first.__qualname__) != (second.__module__, second.__qualname__):
+        return False
+    try:
+        return first.model_json_schema() == second.model_json_schema()
+    except pydantic.PydanticUserError:
+        return False
 
 
 def _check_schema_model(model: type[pydantic.BaseModel]) -> None:

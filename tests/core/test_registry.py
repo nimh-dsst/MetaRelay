@@ -70,6 +70,34 @@ def test_a_changed_model_with_the_same_name_is_still_refused() -> None:
         registry.register("app.thing", 1, changed)
 
 
+def test_the_same_fields_in_another_module_are_still_refused() -> None:
+    registry = SchemaRegistry()
+    registry.register("app.thing", 1, Payload)
+    elsewhere = _reloaded(Payload)
+    elsewhere.__module__ = "another.app"
+    with pytest.raises(ConfigurationError, match="already registered"):
+        registry.register("app.thing", 1, elsewhere)
+
+
+def test_a_reloaded_model_without_a_json_schema_is_refused_with_our_error() -> None:
+    class Opaque:
+        pass
+
+    def opaque_model() -> type[pydantic.BaseModel]:
+        model = pydantic.create_model(
+            "Opaque",
+            __config__=pydantic.ConfigDict(extra="forbid", arbitrary_types_allowed=True),
+            thing=(Opaque, ...),
+        )
+        model.__module__, model.__qualname__ = "app.models", "Opaque"
+        return model
+
+    registry = SchemaRegistry()
+    registry.register("app.opaque", 1, opaque_model())
+    with pytest.raises(ConfigurationError, match="already registered"):
+        registry.register("app.opaque", 1, opaque_model())
+
+
 def test_versions_are_independent() -> None:
     registry = SchemaRegistry()
     registry.register("app.thing", 1, Payload)
