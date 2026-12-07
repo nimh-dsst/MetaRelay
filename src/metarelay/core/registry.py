@@ -32,6 +32,7 @@ import pydantic
 from pydantic_core import PydanticSerializationError
 
 from metarelay.core.errors import ConfigurationError, ValidationError
+from metarelay.core.model import error_details
 
 __all__ = ["Migration", "SchemaRegistry", "SchemaSpec", "default_registry", "register_schema"]
 
@@ -262,11 +263,13 @@ class SchemaRegistry:
             validated = model.model_validate(payload)
         except pydantic.ValidationError as error:
             raise ValidationError(
-                f"Payload is not valid for {schema_id} v{version}: {error}"
+                f"Payload is not valid for {schema_id} v{version}: {error}",
+                details=error_details(error),
             ) from error
         except ValidationError as error:  # a SchemaModel translates its own errors
             raise ValidationError(
-                f"Payload is not valid for {schema_id} v{version}: {error}"
+                f"Payload is not valid for {schema_id} v{version}: {error}",
+                details=error.details,
             ) from None
         what = f"Payload for {schema_id} v{version}"
         normal = _json_form(validated, what)

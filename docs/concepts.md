@@ -125,6 +125,11 @@ Every backend raises the same errors, all subclasses of `MetaRelayError`:
 | `ConflictError` | The write would overwrite someone else's change |
 | `ValidationError` | A record, payload or name is invalid |
 
+A `ValidationError` from a model also lists each problem in `details`: the
+field's path (`loc`), what is wrong (`msg`) and pydantic's code for it
+(`type`), so an app can show each one next to its field. Like the message,
+it never holds the bad input.
+
 ## Credentials
 
 The LabArchives, eLabFTW, and GitHub configs read each setting you don't

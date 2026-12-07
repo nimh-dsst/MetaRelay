@@ -179,3 +179,23 @@ class TestUpgradeRecord:
         assert (receipt.schema_version, receipt.checksum) == (2, record_checksum(new))
         assert receipt.checksum != old_receipt.checksum
         assert session.read_record(where, "fiber-1").record == new
+
+
+def test_a_bad_payload_keeps_the_details_of_each_problem() -> None:
+    class Count(pydantic.BaseModel):
+        model_config = pydantic.ConfigDict(extra="forbid")
+
+        count: int
+
+    registry = SchemaRegistry()
+    registry.register("app.count", 1, Count)
+    data = {
+        "schema_id": "app.count",
+        "schema_version": 1,
+        "record_id": "c1",
+        "payload": {"count": "x"},
+    }
+    with pytest.raises(ValidationError) as caught:
+        Record.model_validate(data, context={"registry": registry})
+    # Paths are relative to the payload, as the message's are.
+    assert [(d["loc"], d["type"]) for d in caught.value.details] == [(("count",), "int_parsing")]

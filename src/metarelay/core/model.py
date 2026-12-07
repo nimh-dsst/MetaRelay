@@ -16,15 +16,27 @@ from typing import Any, Self
 import pydantic
 from pydantic import ConfigDict
 
-from metarelay.core.errors import ValidationError
+from metarelay.core.errors import ErrorDetail, ValidationError
 
 __all__ = [
     "MetaRelayModel",
     "SchemaModel",
     "TranslatesValidationErrors",
     "describe_errors",
+    "error_details",
     "translate",
 ]
+
+
+def error_details(error: pydantic.ValidationError) -> tuple[ErrorDetail, ...]:
+    """Each problem in pydantic's error: where, what, and pydantic's code.
+
+    Without the input values, for the reason ``describe_errors`` gives.
+    """
+    return tuple(
+        ErrorDetail(loc=tuple(detail["loc"]), msg=detail["msg"], type=detail["type"])
+        for detail in error.errors(include_input=False, include_url=False, include_context=False)
+    )
 
 
 def describe_errors(error: pydantic.ValidationError, what: str) -> str:
@@ -37,7 +49,7 @@ def describe_errors(error: pydantic.ValidationError, what: str) -> str:
     """
     return "; ".join(
         f"{'.'.join(str(part) for part in detail['loc']) or what}: {detail['msg']}"
-        for detail in error.errors(include_input=False, include_url=False)
+        for detail in error_details(error)
     )
 
 
@@ -55,7 +67,9 @@ def translate(error: pydantic.ValidationError, what: str) -> ValidationError:
         cause = (detail.get("ctx") or {}).get("error")
         if isinstance(cause, ValidationError):
             return cause
-    return ValidationError(f"Invalid {what}: {describe_errors(error, what)}")
+    return ValidationError(
+        f"Invalid {what}: {describe_errors(error, what)}", details=error_details(error)
+    )
 
 
 class TranslatesValidationErrors:

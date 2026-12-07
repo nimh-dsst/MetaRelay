@@ -386,3 +386,22 @@ def test_register_versions_is_all_or_nothing() -> None:
     assert registry.versions("app.fiber") == [2]  # v1 was not left behind
     registry.register_versions("app.other", {1: V1, 2: V2}, {1: v1_to_v2})
     assert registry.upgrade_payload("app.other", 1, {"diameter": 1}) == {"diameter_um": 1.0}
+
+
+class _PlainCount(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(extra="forbid")
+
+    count: int
+
+
+class _StrictCount(SchemaModel):
+    count: int
+
+
+@pytest.mark.parametrize("model", [_PlainCount, _StrictCount])
+def test_validate_payload_keeps_the_details_of_each_problem(model) -> None:
+    registry = SchemaRegistry()
+    registry.register("app.count", 1, model)
+    with pytest.raises(ValidationError, match=r"not valid for app\.count v1") as caught:
+        registry.validate_payload("app.count", 1, {"count": "many"})
+    assert [(d["loc"], d["type"]) for d in caught.value.details] == [(("count",), "int_parsing")]

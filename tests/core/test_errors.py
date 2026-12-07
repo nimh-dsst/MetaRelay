@@ -1,3 +1,6 @@
+import pydantic
+import pytest
+
 import metarelay
 from metarelay.core import errors
 
@@ -27,3 +30,38 @@ def test_every_error_is_exported_from_the_package() -> None:
 
 def test_validation_error_is_also_a_value_error() -> None:
     assert issubclass(errors.ValidationError, ValueError)
+
+
+SECRET = "hunter2-not-for-logs"
+
+
+class _Probe(metarelay.SchemaModel):
+    count: int
+    label: str = pydantic.Field(pattern=r"^[a-z]+$")
+
+
+class _Rig(metarelay.SchemaModel):
+    probe: _Probe
+    band: tuple[float, float]
+
+
+def test_a_model_error_lists_each_problem_without_its_input() -> None:
+    with pytest.raises(errors.ValidationError) as caught:
+        _Rig.model_validate({"probe": {"count": SECRET, "label": SECRET}, "band": [1, SECRET]})
+    details = caught.value.details
+    assert [(detail["loc"], detail["type"]) for detail in details] == [
+        (("probe", "count"), "int_parsing"),
+        (("probe", "label"), "string_pattern_mismatch"),
+        (("band", 1), "float_parsing"),
+    ]
+    assert all(set(detail) == {"loc", "msg", "type"} for detail in details)
+    # The message and the details describe the same problems.
+    assert all(detail["msg"] in str(caught.value) for detail in details)
+    # Neither carries the bad input, which may be a credential.
+    assert SECRET not in repr(details)
+    assert SECRET not in str(caught.value)
+
+
+def test_a_validation_error_raised_by_hand_has_no_details() -> None:
+    assert errors.ValidationError("Bad name.").details == ()
+    assert str(errors.ValidationError("Bad name.")) == "Bad name."
