@@ -1,3 +1,4 @@
+import importlib.util
 from collections.abc import Callable
 from typing import Any
 
@@ -41,61 +42,146 @@ def test_registering_a_different_model_under_the_same_version_fails() -> None:
         registry.register("app.thing", 1, OtherPayload)
 
 
-def _reloaded(model: type[pydantic.BaseModel], **fields: Any) -> type[pydantic.BaseModel]:
-    """A new class with ``model``'s module and name, as re-importing its module makes."""
-    copy = pydantic.create_model(  # type: ignore[call-overload]
-        model.__name__,
-        __config__=pydantic.ConfigDict(extra="forbid"),
-        **(fields or {"name": (str, ...)}),
+MODELS = """
+import enum
+import pydantic
+
+
+class Kind(enum.Enum):
+    A = "a"
+
+
+class Inner(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(extra="forbid")
+
+    x: int
+
+
+class Payload(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(extra="forbid")
+
+    name: str
+    inner: Inner | None = None
+    kind: Kind | None = None
+"""
+
+
+def _import(tmp_path, source: str = MODELS, name: str = "reload_app.models"):
+    """Import ``source`` as module ``name``: each call makes new classes, as a re-import does."""
+    path = tmp_path / f"{name.replace('.', '_')}.py"
+    path.write_text(source)
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_a_reimported_model_replaces_the_first_spec(tmp_path) -> None:
+    # Streamlit and notebooks re-import a module: same model, new classes.
+    registry = SchemaRegistry()
+    first = _import(tmp_path)
+    registry.register("app.thing", 1, first.Payload)
+    again = _import(tmp_path)
+    assert again.Payload is not first.Payload
+    spec = registry.register("app.thing", 1, again.Payload)
+    assert registry.get("app.thing", 1) is spec
+    assert spec.model is again.Payload
+
+
+def test_after_a_reimport_payloads_built_from_the_new_classes_validate(tmp_path) -> None:
+    registry = SchemaRegistry()
+    registry.register("app.thing", 1, _import(tmp_path).Payload)
+    again = _import(tmp_path)
+    registry.register("app.thing", 1, again.Payload)
+    payload = {"name": "fiber", "inner": again.Inner(x=1), "kind": again.Kind.A}
+    assert registry.validate_payload("app.thing", 1, payload) == {
+        "name": "fiber",
+        "inner": {"x": 1},
+        "kind": "a",
+    }
+
+
+def test_after_a_reimport_the_edited_validator_runs(tmp_path) -> None:
+    # A validator is not in the JSON Schema, so the edited model still counts
+    # as the same schema; the new class must be the one that validates.
+    registry = SchemaRegistry()
+    registry.register("app.thing", 1, _import(tmp_path).Payload)
+    edited = (
+        MODELS
+        + """
+
+    @pydantic.field_validator("name")
+    @classmethod
+    def _not_empty(cls, value):
+        if not value:
+            raise ValueError("name is empty")
+        return value
+"""
     )
-    copy.__module__, copy.__qualname__ = model.__module__, model.__qualname__
-    return copy
+    registry.register("app.thing", 1, _import(tmp_path, edited).Payload)
+    with pytest.raises(ValidationError, match="name is empty"):
+        registry.validate_payload("app.thing", 1, {"name": ""})
 
 
-def test_registering_a_reloaded_model_keeps_the_first_spec() -> None:
-    # Streamlit and notebooks re-import a module: same model, new class.
+def test_a_reimported_model_whose_fields_changed_is_refused(tmp_path) -> None:
     registry = SchemaRegistry()
-    first = registry.register("app.thing", 1, Payload)
-    again = _reloaded(Payload)
-    assert again is not Payload
-    assert registry.register("app.thing", 1, again) is first
-    assert registry.get("app.thing", 1).model is Payload
+    registry.register("app.thing", 1, _import(tmp_path).Payload)
+    changed = MODELS.replace("    name: str\n", "    name: str\n    title: str\n")
+    with pytest.raises(ConfigurationError, match=r"changed since it was registered\. Restart"):
+        registry.register("app.thing", 1, _import(tmp_path, changed).Payload)
 
 
-def test_a_changed_model_with_the_same_name_is_still_refused() -> None:
+def test_the_same_fields_in_another_module_are_still_refused(tmp_path) -> None:
     registry = SchemaRegistry()
-    registry.register("app.thing", 1, Payload)
-    changed = _reloaded(Payload, title=(str, ...))
+    registry.register("app.thing", 1, _import(tmp_path).Payload)
+    elsewhere = _import(tmp_path, name="another_app.models")
+    with pytest.raises(ConfigurationError, match="already registered with Payload"):
+        registry.register("app.thing", 1, elsewhere.Payload)
+
+
+OPAQUE = """
+import pydantic
+
+
+class Opaque:
+    pass
+
+
+class Payload(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(extra="forbid", arbitrary_types_allowed=True)
+
+    thing: Opaque
+"""
+
+BROKEN_HOOK = """
+import pydantic
+
+
+class Broken(int):
+    @classmethod
+    def __get_pydantic_core_schema__(cls, source, handler):
+        return handler(int)
+
+    @classmethod
+    def __get_pydantic_json_schema__(cls, core_schema, handler):
+        raise NotImplementedError("no JSON Schema")
+
+
+class Payload(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(extra="forbid")
+
+    thing: Broken
+"""
+
+
+@pytest.mark.parametrize("source", [OPAQUE, BROKEN_HOOK], ids=["no-schema", "hook-raises"])
+def test_a_reimported_model_without_a_json_schema_is_refused_with_our_error(
+    tmp_path, source
+) -> None:
+    registry = SchemaRegistry()
+    registry.register("app.opaque", 1, _import(tmp_path, source).Payload)
     with pytest.raises(ConfigurationError, match="already registered"):
-        registry.register("app.thing", 1, changed)
-
-
-def test_the_same_fields_in_another_module_are_still_refused() -> None:
-    registry = SchemaRegistry()
-    registry.register("app.thing", 1, Payload)
-    elsewhere = _reloaded(Payload)
-    elsewhere.__module__ = "another.app"
-    with pytest.raises(ConfigurationError, match="already registered"):
-        registry.register("app.thing", 1, elsewhere)
-
-
-def test_a_reloaded_model_without_a_json_schema_is_refused_with_our_error() -> None:
-    class Opaque:
-        pass
-
-    def opaque_model() -> type[pydantic.BaseModel]:
-        model = pydantic.create_model(
-            "Opaque",
-            __config__=pydantic.ConfigDict(extra="forbid", arbitrary_types_allowed=True),
-            thing=(Opaque, ...),
-        )
-        model.__module__, model.__qualname__ = "app.models", "Opaque"
-        return model
-
-    registry = SchemaRegistry()
-    registry.register("app.opaque", 1, opaque_model())
-    with pytest.raises(ConfigurationError, match="already registered"):
-        registry.register("app.opaque", 1, opaque_model())
+        registry.register("app.opaque", 1, _import(tmp_path, source).Payload)
 
 
 def test_versions_are_independent() -> None:
