@@ -12,11 +12,15 @@ import pytest
 from metarelay.schemas.ndx import NdxModel, is_metarelay_extension
 
 
-def new_nwbfile() -> Any:
-    """An empty NWB file, skipping the test when pynwb or an extension is missing."""
+def new_nwbfile(*extensions: str) -> Any:
+    """An empty NWB file, skipping the test when pynwb or one of ``extensions`` is missing.
+
+    Name only the extension packages the test needs, such as
+    ``"ndx_ophys_devices"``, so it still runs without the others.
+    """
     pynwb = pytest.importorskip("pynwb")
-    pytest.importorskip("ndx_ophys_devices")
-    pytest.importorskip("ndx_fiber_photometry")
+    for extension in extensions:
+        pytest.importorskip(extension)
     return pynwb.NWBFile(
         session_description="schema test",
         identifier="schema-test",

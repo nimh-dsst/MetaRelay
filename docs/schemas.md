@@ -124,8 +124,8 @@ add_subject(subject, nwbfile)
 ```
 
 `add_fiber_photometry` checks that each device a row names is there and of
-the column's type (a pulsed source, or a band or edge filter, fits too),
-and that each row's indicator is one of the record's. It fills NWB's
+the column's type (a pulsed source, or a band or edge filter, fits too).
+It fills NWB's
 `fiber_photometry_virus_injections` and `fiber_photometry_viruses` with the
 injections and vectors the indicators link to, each built once however
 many indicators share it.
@@ -140,9 +140,17 @@ Where these models differ from the extension:
 - The table has no `commanded_voltage_series` column, and there is no
   `FiberPhotometryResponseSeries` or `CommandedVoltageSeries` model: those
   are recorded data, not metadata.
-- NWB needs every row to set the same optional columns, so the builder
-  refuses a table where only some rows set `coordinates`, `notes`, a
-  filter, or the dichroic mirror.
+- The model refuses a record NWB could never be built from, though it is
+  only partly filled in: a row whose `indicator` isn't one of the record's
+  indicators (checked once both are given and every indicator has a name),
+  and optional columns (`coordinates`, `notes`, a filter, or the dichroic
+  mirror) set in some rows but not others, since NWB needs each in every
+  row or in none. Rows still missing a field NWB requires are left out of
+  that comparison, so a row can be saved while it is filled in. Each
+  problem is in `ValidationError.details` at its row and column.
+- The table can't be named `fiber_photometry_indicators`,
+  `fiber_photometry_viruses`, or `fiber_photometry_virus_injections`: the
+  `FiberPhotometry` container keeps those names for its own groups.
 
 ### The subject
 
@@ -362,7 +370,7 @@ directives sit in `eval-rst` blocks.
 
 .. automodule:: metarelay.schemas.ndx
    :members: NdxModel, ndx_required, metarelay_extension, is_metarelay_extension,
-      missing_ndx_fields, require_ndx_fields
+      missing_ndx_fields, require_ndx_fields, ndx_kwargs, ndx_name
 
 .. autofunction:: metarelay.schemas.devices.nwb.add_device
 

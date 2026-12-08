@@ -29,11 +29,12 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
+from metarelay.core.errors import ErrorDetail, ValidationError
 from metarelay.schemas.definition import NdxTarget, SchemaDefinition
 from metarelay.schemas.devices import Indicator
-from metarelay.schemas.ndx import NWB_NAME_PATTERN, NdxModel, ndx_required
+from metarelay.schemas.ndx import NWB_NAME_PATTERN, NdxModel, missing_ndx_fields, ndx_required
 
 __all__ = [
     "FIBER_PHOTOMETRY",
@@ -48,6 +49,25 @@ NDX_FIBER_PHOTOMETRY = NdxTarget("ndx-fiber-photometry", "0.2.4")
 """The extension and version the models here map onto."""
 
 DeviceName = Annotated[str, Field(pattern=NWB_NAME_PATTERN)]
+
+OPTIONAL_COLUMNS = (
+    "coordinates",
+    "notes",
+    "dichroic_mirror",
+    "excitation_filter",
+    "emission_filter",
+)
+"""The table's optional columns. NWB needs each in every row or in none."""
+
+_CONTAINER_GROUPS = frozenset(
+    {
+        "fiber_photometry_indicators",
+        "fiber_photometry_viruses",
+        "fiber_photometry_virus_injections",
+    }
+)
+"""The fixed names of the groups the ``FiberPhotometry`` container holds
+next to its table."""
 
 
 class FiberPhotometryTableRow(NdxModel):
@@ -104,6 +124,43 @@ class FiberPhotometryTable(NdxModel):
     """The rows, in order. A row's index is its row number in NWB. NWB needs
     at least one."""
 
+    @field_validator("name")
+    @classmethod
+    def _not_a_container_group(cls, name: str | None) -> str | None:
+        if name in _CONTAINER_GROUPS:
+            raise ValueError(
+                f"the table can't be named {name!r}: the FiberPhotometry container "
+                "keeps that name for a group of its own"
+            )
+        return name
+
+    @model_validator(mode="after")
+    def _optional_columns_in_every_row_or_none(self) -> FiberPhotometryTable:
+        # Only rows NWB could build are compared, so a row can be saved while
+        # it is still being filled in. Once none is missing a field, every
+        # row has been compared.
+        complete = [
+            (index, row) for index, row in enumerate(self.rows or ()) if not missing_ndx_fields(row)
+        ]
+        details: list[ErrorDetail] = []
+        problems: list[str] = []
+        for column in OPTIONAL_COLUMNS:
+            given = [index for index, row in complete if getattr(row, column) is not None]
+            lacking = [index for index, row in complete if getattr(row, column) is None]
+            if given and lacking:
+                problem = (
+                    f"NWB needs {column} in every row of the fiber photometry table or in "
+                    f"none, but only rows {given} have it"
+                )
+                problems.append(problem)
+                details.extend(
+                    ErrorDetail(loc=("rows", index, column), msg=problem, type="ndx_column")
+                    for index in lacking
+                )
+        if details:
+            raise ValidationError("; ".join(problems) + ".", details=details)
+        return self
+
 
 class FiberPhotometry(NdxModel):
     """Everything ``ndx-fiber-photometry`` keeps about a recording's setup.
@@ -132,6 +189,30 @@ class FiberPhotometry(NdxModel):
         repeated = sorted({name for name in names if names.count(name) > 1})
         if repeated:
             raise ValueError(f"indicator names must be unique, but {repeated} repeat")
+        return self
+
+    @model_validator(mode="after")
+    def _rows_name_the_record_s_indicators(self) -> FiberPhotometry:
+        # Checked only once both sides are given (every indicator named), so a
+        # partly filled record saves.
+        names = {each.name for each in self.fiber_photometry_indicators or ()}
+        if not names or None in names or self.fiber_photometry_table is None:
+            return self
+        details = [
+            ErrorDetail(
+                loc=("fiber_photometry_table", "rows", index, "indicator"),
+                msg=(
+                    f"Row {index} of the fiber photometry table names indicator "
+                    f"{row.indicator!r}, which is not one of the record's "
+                    "fiber_photometry_indicators."
+                ),
+                type="ndx_reference",
+            )
+            for index, row in enumerate(self.fiber_photometry_table.rows or ())
+            if row.indicator is not None and row.indicator not in names
+        ]
+        if details:
+            raise ValidationError(" ".join(detail["msg"] for detail in details), details=details)
         return self
 
 

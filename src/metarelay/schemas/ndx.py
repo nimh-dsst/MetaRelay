@@ -14,6 +14,8 @@ table type has ``"x-ndx-row-of"`` naming the table type instead.
 
 from __future__ import annotations
 
+from collections.abc import Callable, Collection
+from datetime import date
 from typing import Any, ClassVar
 
 import pydantic
@@ -34,6 +36,7 @@ __all__ = [
     "is_metarelay_extension",
     "metarelay_extension",
     "missing_ndx_fields",
+    "ndx_kwargs",
     "ndx_name",
     "ndx_required",
     "require_ndx_fields",
@@ -136,6 +139,42 @@ def is_metarelay_extension(field: pydantic.fields.FieldInfo) -> bool:
     return isinstance(extra, dict) and extra.get(METARELAY_EXTENSION_KEY) is True
 
 
+def ndx_kwargs(
+    payload: NdxModel,
+    build: Callable[[NdxModel], Any] | None = None,
+    exclude: Collection[str] = (),
+) -> dict[str, Any]:
+    """The arguments to build ``payload``'s NWB object with, in the form NWB takes.
+
+    Every field that is set, except those in ``exclude`` and MetaRelay's own
+    (``metarelay_extension``) fields, then ``payload.ndx_values()`` over
+    them. A date becomes ISO 8601 text, and a nested model, alone or in a
+    list, becomes what ``build`` returns for it. Every NWB builder gets its
+    arguments here.
+    """
+
+    def value_for_nwb(value: Any) -> Any:
+        if isinstance(value, NdxModel):
+            if build is None:
+                raise TypeError(f"ndx_kwargs needs build= for the nested {ndx_name(value)}")
+            return build(value)
+        if isinstance(value, date):
+            return value.isoformat()  # NDX stores dates as text
+        if isinstance(value, list | tuple):
+            return [value_for_nwb(item) for item in value]
+        return value
+
+    kwargs = {
+        field: value_for_nwb(getattr(payload, field))
+        for field, info in type(payload).model_fields.items()
+        if field not in exclude
+        and getattr(payload, field) is not None
+        and not is_metarelay_extension(info)
+    }
+    kwargs.update(payload.ndx_values())
+    return kwargs
+
+
 def _is_ndx_required(field: pydantic.fields.FieldInfo) -> bool:
     extra = field.json_schema_extra
     return isinstance(extra, dict) and extra.get(NDX_REQUIRED_KEY) is True
@@ -199,7 +238,6 @@ def ndx_name(payload: NdxModel) -> str:
     """What ``payload`` maps onto, for messages: its NDX type, or a row of one."""
     ndx_type = getattr(payload, "ndx_type", None)
     return ndx_type if ndx_type is not None else f"{payload.ndx_row_of} row"
-
 
 
 def _dotted(loc: tuple[str | int, ...]) -> str:

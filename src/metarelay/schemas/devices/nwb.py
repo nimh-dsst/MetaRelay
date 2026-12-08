@@ -21,7 +21,6 @@ Both refuse a payload that lacks a field the extension requires, with a
 from __future__ import annotations
 
 from collections.abc import Callable, Collection
-from datetime import date
 from typing import Any
 
 import ndx_ophys_devices
@@ -31,7 +30,7 @@ from metarelay.core.errors import ValidationError
 from metarelay.schemas.devices import Device, DeviceModel
 from metarelay.schemas.ndx import (
     NdxModel,
-    is_metarelay_extension,
+    ndx_kwargs,
     ndx_name,
     require_ndx_fields,
 )
@@ -136,30 +135,12 @@ def _ndx_kwargs(
     exclude: Collection[str] = (),
     nested: Callable[[NdxModel], Any] | None = None,
 ) -> dict[str, Any]:
-    """The constructor arguments: every NDX field that is set, in the form NWB takes.
-
-    A nested model, alone or in a list, is built with ``nested``, or built
-    anew if none is given.
-    """
-    kwargs: dict[str, Any] = {}
-    for field, info in type(payload).model_fields.items():
-        value = getattr(payload, field)
-        if field in exclude or value is None or is_metarelay_extension(info):
-            continue
-        kwargs[field] = _ndx_value(value, nested)
-    kwargs.update(payload.ndx_values())
-    return kwargs
+    """``ndx_kwargs``, building a nested model with ``nested``, or anew if none is given."""
+    return ndx_kwargs(payload, nested or _build_new, exclude)
 
 
-def _ndx_value(value: Any, nested: Callable[[NdxModel], Any] | None = None) -> Any:
-    """A field value in the form NWB takes. Nested models are built, in lists too."""
-    if isinstance(value, NdxModel):
-        return nested(value) if nested else _build(value, _ndx_kwargs(value))
-    if isinstance(value, date):
-        return value.isoformat()  # NDX stores dates as text
-    if isinstance(value, list | tuple):
-        return [_ndx_value(item, nested) for item in value]
-    return value
+def _build_new(payload: NdxModel) -> Any:
+    return _build(payload, _ndx_kwargs(payload))
 
 
 def _build(payload: NdxModel, kwargs: dict[str, Any]) -> Any:

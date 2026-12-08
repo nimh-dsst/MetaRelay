@@ -7,13 +7,13 @@ purpose. Install them with ``pip install 'metarelay[nwb]'``.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, NoReturn
 
 import ndx_fiber_photometry
 import ndx_ophys_devices
 import pynwb
 
-from metarelay.core.errors import ValidationError
+from metarelay.core.errors import ErrorDetail, ValidationError
 from metarelay.schemas.devices import (
     DichroicMirror,
     ExcitationSource,
@@ -42,14 +42,6 @@ _DEVICE_COLUMNS = {
 """Each column that names a device, and the device type it must name.
 A subtype (a pulsed source, a band or edge filter) is accepted too."""
 
-_OPTIONAL_COLUMNS = (
-    "coordinates",
-    "notes",
-    "dichroic_mirror",
-    "excitation_filter",
-    "emission_filter",
-)
-
 
 def add_fiber_photometry(payload: FiberPhotometry, nwbfile: pynwb.NWBFile) -> Any:
     """Add the ``FiberPhotometry`` container to ``nwbfile.lab_meta_data``, and return it.
@@ -61,13 +53,18 @@ def add_fiber_photometry(payload: FiberPhotometry, nwbfile: pynwb.NWBFile) -> An
     indicators share is built once, as long as every copy of it is the
     same; a different one under the same name raises ``ValidationError``.
 
-    A payload that lacks a field NWB requires, a row that names a device or
-    indicator that isn't there, or a name already in ``lab_meta_data``
-    raises ``ValidationError``, and leaves the file as it was.
+    A payload that lacks a field NWB requires, a row that names a device
+    that isn't in the file or is of the wrong type, or a name already in
+    ``lab_meta_data`` raises ``ValidationError``, and leaves the file as it
+    was. The model itself refuses a row that names an indicator the record
+    doesn't have, or optional columns set in some rows but not others.
     """
     require_ndx_fields(payload)
     if payload.name in nwbfile.lab_meta_data:
-        raise ValidationError(f"The NWB file already has lab metadata named {payload.name!r}.")
+        message = f"The NWB file already has lab metadata named {payload.name!r}."
+        raise ValidationError(
+            message, details=[ErrorDetail(loc=("name",), msg=message, type="nwb_name_taken")]
+        )
     reuse: Reuse = {}
     indicators = {each.name: to_ndx(each, reuse) for each in payload.fiber_photometry_indicators}
     injections = _unique(each.viral_vector_injection for each in indicators.values())
@@ -95,18 +92,12 @@ def add_fiber_photometry(payload: FiberPhotometry, nwbfile: pynwb.NWBFile) -> An
 def _table(
     payload: FiberPhotometryTable, indicators: dict[str, Any], nwbfile: pynwb.NWBFile
 ) -> Any:
-    rows = payload.rows or []
-    for column in _OPTIONAL_COLUMNS:
-        given = [getattr(row, column) is not None for row in rows]
-        if any(given) and not all(given):
-            raise ValidationError(
-                f"NWB needs {column} in every row of the fiber photometry table or in none, "
-                f"but only rows {[i for i, set_ in enumerate(given) if set_]} have it."
-            )
+    # The model has checked that each row's indicator is in ``indicators``
+    # and that the optional columns are in every row or none.
     table = ndx_fiber_photometry.FiberPhotometryTable(
         name=payload.name, description=payload.description
     )
-    for index, row in enumerate(rows):
+    for index, row in enumerate(payload.rows or []):
         table.add_row(**_row(index, row, indicators, nwbfile))
     return table
 
@@ -114,11 +105,6 @@ def _table(
 def _row(
     index: int, row: FiberPhotometryTableRow, indicators: dict[str, Any], nwbfile: pynwb.NWBFile
 ) -> dict[str, Any]:
-    if row.indicator not in indicators:
-        raise ValidationError(
-            f"Row {index} of the fiber photometry table names indicator {row.indicator!r}, "
-            "which is not one of the record's fiber_photometry_indicators."
-        )
     values: dict[str, Any] = {
         "location": row.location,
         "excitation_wavelength_in_nm": row.excitation_wavelength_in_nm,
@@ -139,17 +125,30 @@ def _row(
 def _device(index: int, column: str, name: str, model: type, nwbfile: pynwb.NWBFile) -> Any:
     device = nwbfile.devices.get(name)
     if device is None:
-        raise ValidationError(
-            f"Row {index} of the fiber photometry table names {column} {name!r}, which is "
-            "not in the NWB file's devices. Add its device record first."
+        _refuse_row(
+            index,
+            column,
+            f"names {column} {name!r}, which is not in the NWB file's devices. "
+            "Add its device record first.",
+            "nwb_device_missing",
         )
     expected = getattr(ndx_ophys_devices, model.ndx_type)
     if not isinstance(device, expected):
-        raise ValidationError(
-            f"Row {index} of the fiber photometry table names {column} {name!r}, which is "
-            f"of type {type(device).__name__}, not {model.ndx_type}."
+        _refuse_row(
+            index,
+            column,
+            f"names {column} {name!r}, which is of type {type(device).__name__}, "
+            f"not {model.ndx_type}.",
+            "nwb_device_type",
         )
     return device
+
+
+def _refuse_row(index: int, column: str, problem: str, kind: str) -> NoReturn:
+    """Raise ``ValidationError`` for one cell of the table, with its loc."""
+    message = f"Row {index} of the fiber photometry table {problem}"
+    loc = ("fiber_photometry_table", "rows", index, column)
+    raise ValidationError(message, details=[ErrorDetail(loc=loc, msg=message, type=kind)])
 
 
 def _unique(objects: Any) -> list[Any]:

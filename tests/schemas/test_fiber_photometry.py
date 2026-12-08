@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import ConfigDict
 
 from metarelay import SchemaRegistry, ValidationError
 from metarelay.schemas import builtin_definitions, register_definition
@@ -103,6 +104,15 @@ class TestModel:
         assert "x-ndx-type" not in row
         assert defs["FiberPhotometryTable"]["x-ndx-type"] == "FiberPhotometryTable"
 
+    def test_a_row_subclass_with_its_own_json_schema_extra_stays_a_row(self) -> None:
+        class Documented(FiberPhotometryTableRow):
+            model_config = ConfigDict(json_schema_extra={"examples": [{}]})
+
+        schema = Documented.model_json_schema()
+        assert schema["examples"] == [{}]
+        assert schema["x-ndx-row-of"] == "FiberPhotometryTable"
+        assert "x-ndx-type" not in schema
+
     def test_an_incomplete_row_is_named_as_a_row(self) -> None:
         with pytest.raises(ValidationError, match="Can't build NWB FiberPhotometryTable row "):
             require_ndx_fields(FiberPhotometryTableRow(location="VTA"))
@@ -118,10 +128,96 @@ class TestModel:
                 payload(fiber_photometry_indicators=[indicator, {"name": "gcamp"}])
             )
 
+    @pytest.mark.parametrize("name", ["rig/fiber", "."])
     @pytest.mark.parametrize("column", ["optical_fiber", "excitation_filter", "indicator"])
-    def test_a_row_names_objects_by_a_name_nwb_accepts(self, column: str) -> None:
+    def test_a_row_names_objects_by_a_name_nwb_accepts(self, column: str, name: str) -> None:
         with pytest.raises(ValidationError, match=column):
-            FiberPhotometry.model_validate(with_rows({column: "rig/fiber"}))
+            FiberPhotometry.model_validate(with_rows({column: name}))
+
+    @pytest.mark.parametrize("name", ["rig/fp", ".", "..", "a\x00b"])
+    def test_the_container_and_table_names_are_ones_nwb_accepts(self, name: str) -> None:
+        with pytest.raises(ValidationError) as caught:
+            FiberPhotometry.model_validate(payload(name=name))
+        assert [detail["loc"] for detail in caught.value.details] == [("name",)]
+        table = {**EXAMPLE["fiber_photometry_table"], "name": name}
+        with pytest.raises(ValidationError) as caught:
+            FiberPhotometry.model_validate(payload(fiber_photometry_table=table))
+        assert [detail["loc"] for detail in caught.value.details] == [
+            ("fiber_photometry_table", "name")
+        ]
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "fiber_photometry_indicators",
+            "fiber_photometry_viruses",
+            "fiber_photometry_virus_injections",
+        ],
+    )
+    def test_the_table_cant_take_a_name_the_container_keeps_for_itself(self, name: str) -> None:
+        # The FiberPhotometry container has fixed groups by these names, so a
+        # table named the same makes a file that can't be read back.
+        table = {**EXAMPLE["fiber_photometry_table"], "name": name}
+        with pytest.raises(ValidationError, match="FiberPhotometry container") as caught:
+            FiberPhotometry.model_validate(payload(fiber_photometry_table=table))
+        assert [detail["loc"] for detail in caught.value.details] == [
+            ("fiber_photometry_table", "name")
+        ]
+
+    @pytest.mark.parametrize(
+        ("column", "value"),
+        [
+            ("notes", "Left VTA."),
+            ("coordinates", [0.0, 0.0, 0.0]),
+            ("dichroic_mirror", "dichroic-1"),
+            ("excitation_filter", "excitation-filter-470"),
+            ("emission_filter", "emission-filter-500"),
+        ],
+    )
+    def test_an_optional_column_is_in_every_row_or_none(self, column: str, value: Any) -> None:
+        record = with_rows(
+            {column: value},
+            {column: None, "excitation_wavelength_in_nm": 405.0},
+            {column: None, "excitation_wavelength_in_nm": 560.0},
+        )
+        with pytest.raises(
+            ValidationError, match=f"{column} in every row .* or in none, but only rows \\[0\\]"
+        ) as caught:
+            FiberPhotometry.model_validate(record)
+        assert [detail["loc"] for detail in caught.value.details] == [
+            ("fiber_photometry_table", "rows", 1, column),
+            ("fiber_photometry_table", "rows", 2, column),
+        ]
+
+    def test_a_row_still_being_filled_in_may_lack_an_optional_column(self) -> None:
+        # Only rows with every field NWB requires are compared, so a lab can
+        # save a second row before it has filled it in.
+        record = FiberPhotometry.model_validate(
+            with_rows({}, {"location": "NAc", "indicator": None})
+        )
+        assert missing_ndx_fields(record) == ["fiber_photometry_table.rows[1].indicator"]
+        mixed = with_rows({"notes": "Left VTA."}, {"indicator": None})
+        FiberPhotometry.model_validate(mixed)
+
+    def test_a_row_names_one_of_the_record_s_indicators(self) -> None:
+        with pytest.raises(
+            ValidationError, match="names indicator 'tdtomato', which is not one"
+        ) as caught:
+            FiberPhotometry.model_validate(with_rows({}, {"indicator": "tdtomato"}))
+        assert [detail["loc"] for detail in caught.value.details] == [
+            ("fiber_photometry_table", "rows", 1, "indicator")
+        ]
+
+    def test_an_indicator_is_checked_only_once_both_sides_are_given(self) -> None:
+        FiberPhotometry.model_validate(
+            with_rows({"indicator": "tdtomato"}) | {"fiber_photometry_indicators": None}
+        )
+        FiberPhotometry.model_validate(with_rows({"indicator": None}))
+        unnamed = {"label": "tdTomato"}
+        FiberPhotometry.model_validate(
+            with_rows({"indicator": "tdtomato"})
+            | {"fiber_photometry_indicators": [*EXAMPLE["fiber_photometry_indicators"], unnamed]}
+        )
 
     @pytest.mark.parametrize("wavelength", [0.0, -470.0])
     def test_wavelengths_are_positive(self, wavelength: float) -> None:
@@ -238,7 +334,7 @@ class TestChronoxivValues:
 
 @pytest.fixture
 def nwbfile() -> Any:
-    return new_nwbfile()
+    return new_nwbfile("ndx_ophys_devices", "ndx_fiber_photometry")
 
 
 def build(values: dict[str, Any], nwbfile: Any) -> FiberPhotometry:
@@ -437,16 +533,22 @@ class TestAddFiberPhotometry:
     def test_a_device_not_in_the_file_is_refused(self, nwbfile: Any) -> None:
         with pytest.raises(
             ValidationError, match=r"Row 0 .* optical_fiber 'fiber-vta-left', which is not in"
-        ):
+        ) as caught:
             self.add(EXAMPLE, nwbfile, devices=False)
+        assert [detail["loc"] for detail in caught.value.details] == [
+            ("fiber_photometry_table", "rows", 0, "optical_fiber")
+        ]
         assert len(nwbfile.lab_meta_data) == 0
 
     def test_a_device_of_the_wrong_type_is_refused(self, nwbfile: Any) -> None:
-        record = with_rows({"photodetector": "led-470"})
+        record = with_rows({}, {"photodetector": "led-470", "excitation_wavelength_in_nm": 405.0})
         with pytest.raises(
             ValidationError, match="'led-470', which is of type ExcitationSource, not Photodetector"
-        ):
+        ) as caught:
             self.add(record, nwbfile)
+        assert [detail["loc"] for detail in caught.value.details] == [
+            ("fiber_photometry_table", "rows", 1, "photodetector")
+        ]
 
     @pytest.mark.parametrize(
         ("column", "device"),
@@ -461,29 +563,6 @@ class TestAddFiberPhotometry:
     ) -> None:
         container = self.add(with_rows({column: device}), nwbfile)
         assert container.fiber_photometry_table[column][0].name == device
-
-    def test_an_indicator_not_in_the_record_is_refused(self, nwbfile: Any) -> None:
-        with pytest.raises(ValidationError, match="names indicator 'tdtomato', which is not one"):
-            self.add(with_rows({"indicator": "tdtomato"}), nwbfile)
-
-    @pytest.mark.parametrize(
-        ("column", "value"),
-        [
-            ("notes", "Left VTA."),
-            ("coordinates", [0.0, 0.0, 0.0]),
-            ("dichroic_mirror", "dichroic-1"),
-            ("excitation_filter", "excitation-filter-470"),
-            ("emission_filter", "emission-filter-500"),
-        ],
-    )
-    def test_an_optional_column_is_in_every_row_or_none(
-        self, column: str, value: Any, nwbfile: Any
-    ) -> None:
-        record = with_rows({column: value}, {column: None, "excitation_wavelength_in_nm": 405.0})
-        with pytest.raises(
-            ValidationError, match=f"needs {column} in every row .* only rows \\[0\\]"
-        ):
-            self.add(record, nwbfile)
 
     def test_an_optional_column_in_no_row_is_left_out(self, nwbfile: Any) -> None:
         record = with_rows(
@@ -503,5 +582,6 @@ class TestAddFiberPhotometry:
         self.add(EXAMPLE, nwbfile)
         with pytest.raises(
             ValidationError, match="already has lab metadata named 'fiber_photometry'"
-        ):
+        ) as caught:
             self.add(EXAMPLE, nwbfile, devices=False)
+        assert [detail["loc"] for detail in caught.value.details] == [("name",)]

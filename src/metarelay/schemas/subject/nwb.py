@@ -8,11 +8,11 @@ Imports ``pynwb``, so it is imported only when the builder is loaded
 from __future__ import annotations
 
 from datetime import datetime, time
-from typing import Any
 
 import pynwb
 
 from metarelay.core.errors import ValidationError
+from metarelay.schemas.ndx import ndx_kwargs
 from metarelay.schemas.subject import Subject
 
 __all__ = ["add_subject"]
@@ -27,11 +27,7 @@ def add_subject(payload: Subject, nwbfile: pynwb.NWBFile) -> pynwb.file.Subject:
     """
     if nwbfile.subject is not None:
         raise ValidationError("The NWB file already has a subject.")
-    kwargs: dict[str, Any] = {
-        field: getattr(payload, field)
-        for field in type(payload).model_fields
-        if getattr(payload, field) is not None
-    }
+    kwargs = ndx_kwargs(payload)
     if payload.date_of_birth is not None:
         zone = nwbfile.session_start_time.tzinfo
         kwargs["date_of_birth"] = datetime.combine(payload.date_of_birth, time.min, tzinfo=zone)

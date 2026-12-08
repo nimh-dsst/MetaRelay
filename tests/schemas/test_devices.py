@@ -212,7 +212,7 @@ class TestMissingNdxFields:
 
 @pytest.fixture
 def nwbfile() -> Any:
-    return new_nwbfile()
+    return new_nwbfile("ndx_ophys_devices")
 
 
 @pytest.mark.parametrize("definition", SCHEMAS, ids=lambda definition: definition.schema_id)
