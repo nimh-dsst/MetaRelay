@@ -372,3 +372,18 @@ def test_ls_prints_a_duplicate_name_warning_every_time(monkeypatch, capsys) -> N
         assert capsys.readouterr().err == "metarelay: warning: Two notebooks share a name.\n"
         # Other warnings go on to Python's own handling.
         assert [(w.category, str(w.message)) for w in other] == [(UserWarning, "Something else.")]
+
+
+def test_schema_export_writes_every_registered_version(tmp_path: Path, capsys) -> None:
+    out = tmp_path / "schemas" / "new"
+    assert main(["schema", "export", str(out)]) == 0
+    assert "Wrote 1 JSON Schema files" in capsys.readouterr().err
+    exported = json.loads((out / "test.fiber.v1.schema.json").read_text())
+    assert exported["x-metarelay"] == {"schema_id": "test.fiber", "schema_version": 1}
+
+
+def test_schema_export_to_a_folder_it_cannot_create(tmp_path: Path, capsys) -> None:
+    blocker = tmp_path / "file"
+    blocker.write_text("")
+    assert main(["schema", "export", str(blocker / "sub")]) == 1
+    assert "Could not write to" in capsys.readouterr().err

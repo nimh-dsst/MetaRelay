@@ -31,6 +31,8 @@ version = ".".join(release.split(".")[:2])
 
 extensions = [
     "myst_parser",
+    "sphinx.ext.autodoc",
+    "sphinxcontrib.autodoc_pydantic",
     "sphinx_copybutton",
     "sphinx_design",
 ]
@@ -43,6 +45,18 @@ language = "en"
 myst_enable_extensions = ["colon_fence"]
 # Headings up to this level get anchors, so links like concepts.md#write-modes resolve.
 myst_heading_anchors = 3
+
+# The schema reference (schemas.md) is generated from the models. Their
+# docstrings are reStructuredText. Show fields and validators, not pydantic's
+# config or a JSON dump, which the JSON Schema export covers.
+autodoc_member_order = "bysource"
+# Type hints would link to pydantic and the standard library, which the site
+# doesn't cross-reference (no intersphinx: the build stays offline).
+autodoc_typehints = "none"
+autodoc_pydantic_model_show_json = False
+autodoc_pydantic_model_show_config_summary = False
+autodoc_pydantic_model_show_validator_summary = False
+autodoc_pydantic_model_show_field_summary = True
 
 # GitHub builds heading anchors in the browser, so linkcheck can't see them.
 linkcheck_anchors_ignore_for_url = [r"https://github\.com/.*"]

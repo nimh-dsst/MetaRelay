@@ -6,6 +6,7 @@ runs without an account, and CI runs each one end to end.
 | Example | Task | Needs |
 | --- | --- | --- |
 | [`first_write`](../examples/first_write.py) | The README's first write: write one record to `./metadata` and read it back. Run it as a script, not a module | Base install |
+| [`schema_versions`](../examples/schema_versions.py) | Define a schema with two versions and a migration, upgrade an old record, and export its JSON Schema | Base install |
 | [`save_metadata`](../examples/save_metadata/README.md) | Write a record to any destination, read it back, update it, and handle a conflict | Base install |
 | [`open_labarchives_notebook`](../examples/open_labarchives_notebook/README.md) | Log in to LabArchives, list notebooks, open one, and load a record | `metarelay[labarchives]`, and the fake server from `docker compose up` |
 | [`open_elabftw_experiment`](../examples/open_elabftw_experiment/README.md) | Connect to eLabFTW with an API key, list entries, open one, and load a record | `metarelay[elabftw]`, and eLabFTW from `docker compose up elabftw` |

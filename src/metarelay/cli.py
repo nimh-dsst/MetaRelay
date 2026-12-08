@@ -6,10 +6,14 @@
     metarelay mkdir file:///data/metadata "Fiber study/Cohort A"
     metarelay write file:///data/metadata "Fiber study/Cohort A" implant-M1.json
     metarelay read  file:///data/metadata "Fiber study/Cohort A" implant-M1
+    metarelay schema export schemas/
 
 Paths are ``/``-separated container names; leave the path out for the root.
 Records are validated against registered schemas, so pass ``--import`` with
 the module that registers them (until MetaRelay ships its own schemas).
+
+``schema export DIR`` writes the JSON Schema of every registered schema
+version, MetaRelay's own and any ``--import`` registers, to ``DIR``.
 
 ``--receipts FILE`` keeps receipts in a JSON file between runs, so updating a
 record you wrote earlier is not reported as a conflict. A local folder's
@@ -47,6 +51,7 @@ from metarelay.core.preview import apply_edits
 from metarelay.core.receipt import Receipt, SyncIndex
 from metarelay.core.record import Record
 from metarelay.core.session import Session
+from metarelay.schemas import export_json_schemas
 
 __all__ = ["main"]
 
@@ -103,6 +108,15 @@ def _parser() -> argparse.ArgumentParser:
     _add_location(read, path_required=True)
     read.add_argument("record_id", help="the record's ID")
     _add_receipts(read)
+
+    schema = commands.add_parser("schema", help="work with registered schemas")
+    schema_commands = schema.add_subparsers(dest="schema_command", required=True, metavar="COMMAND")
+    export = schema_commands.add_parser(
+        "export", help="write the JSON Schema of every registered schema version"
+    )
+    export.add_argument(
+        "directory", type=Path, help="folder to write <schema_id>.v<N>.schema.json files to"
+    )
     return parser
 
 
@@ -145,6 +159,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         _check_receipts_file(getattr(args, "receipts", None))
         for module in args.imports:
             _import(module)
+        if args.command == "schema":
+            return _export_schemas(args.directory)
         session = connect(args.uri)
         try:
             return _run(args, session)
@@ -222,6 +238,18 @@ def _run(args: argparse.Namespace, session: Session) -> int:
     receipts.put(stored.receipt)
     _save_receipts(args.receipts, receipts)
     print(stored.record.model_dump_json(indent=2))
+    return 0
+
+
+def _export_schemas(directory: Path) -> int:
+    files = export_json_schemas()
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        for name, text in files.items():
+            (directory / name).write_text(text, encoding="utf-8")
+    except OSError as error:
+        raise ValidationError(f"Could not write to {directory}: {error.strerror}.") from None
+    print(f"Wrote {len(files)} JSON Schema files to {directory}.", file=sys.stderr)
     return 0
 
 

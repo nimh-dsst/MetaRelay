@@ -31,6 +31,7 @@ DOCS = sorted([REPO / "README.md", *(REPO / "docs").glob("*.md")])
 DOCS_THAT_MUST_USE_EXAMPLES = [
     "quickstart.md",
     "concepts.md",
+    "schemas.md",
     "labarchives.md",
     "elabftw.md",
     "github.md",
