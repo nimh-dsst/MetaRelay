@@ -57,19 +57,37 @@ def translate(error: pydantic.ValidationError, what: str) -> ValidationError:
     """Convert pydantic's error into ours.
 
     A validator that raised our own ``ValidationError`` (a payload that does
-    not fit its schema, say) arrives wrapped in pydantic's; surface the
-    original message.
+    not fit its schema, say) arrives wrapped in pydantic's. Its details are
+    kept with their paths prefixed by the field it was raised for, so a bad
+    ``Record.payload["record_id"]`` is at ``("payload", "record_id")`` and the
+    record's own ``record_id`` at ``("record_id",)``. When it is the only
+    problem, its message is surfaced as it is.
 
     Raise the result ``from None``: the pydantic error would carry the input
     values into tracebacks and logs.
     """
-    for detail in error.errors():
+    problems: list[str] = []
+    details: list[ErrorDetail] = []
+    wrapped: list[ValidationError] = []
+    for detail in error.errors(include_input=False, include_url=False):
+        loc = tuple(detail["loc"])
+        where = ".".join(str(part) for part in loc) or what
         cause = (detail.get("ctx") or {}).get("error")
         if isinstance(cause, ValidationError):
-            return cause
-    return ValidationError(
-        f"Invalid {what}: {describe_errors(error, what)}", details=error_details(error)
-    )
+            wrapped.append(cause)
+            problems.append(f"{where}: {cause}")
+            details.extend(
+                ErrorDetail(loc=(*loc, *inner["loc"]), msg=inner["msg"], type=inner["type"])
+                for inner in cause.details
+            )
+            if not cause.details:  # raised by hand: one problem, at the field
+                details.append(ErrorDetail(loc=loc, msg=str(cause), type="value_error"))
+        else:
+            problems.append(f"{where}: {detail['msg']}")
+            details.append(ErrorDetail(loc=loc, msg=detail["msg"], type=detail["type"]))
+    if len(problems) == 1 and wrapped:
+        return ValidationError(str(wrapped[0]), details=details)
+    return ValidationError(f"Invalid {what}: {'; '.join(problems)}", details=details)
 
 
 class TranslatesValidationErrors:

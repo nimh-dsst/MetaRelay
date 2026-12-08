@@ -46,7 +46,7 @@ third-party package can add a backend without changing MetaRelay.
 | `config.py` | `DestinationConfig` and `TokenConfig`: how credentials reach a backend. A config reads environment variables only under its own prefix, and never echoes a value in an error |
 | `record.py` | `Record`, the envelope that moves between destinations. Validates its payload against the schema registry when created. `upgrade_record`, the only thing that upgrades a record to a newer schema version |
 | `registry.py` | `SchemaRegistry` and `register_schema`. Validates a payload and returns its normal form, the exact JSON a backend saves. Refuses schemas that would drop unknown keys or couldn't read back what they save. Holds every version of a schema and the migrations between them, runs them (`upgrade_payload`), and exports a version's JSON Schema |
-| `model.py` | `MetaRelayModel`, the base of every public model. Turns pydantic's errors into `metarelay.ValidationError`, without input values in the message. `SchemaModel`, the base for payload models |
+| `model.py` | `MetaRelayModel`, the base of every public model. Turns pydantic's errors into `metarelay.ValidationError`, without pydantic's input values in the message. `SchemaModel`, the base for payload models |
 | `path.py` | `LogicalPath` (a tuple of names) and `Container` (a path plus the backend's own ID). Rejects only names unsafe on every backend |
 | `checksum.py` | `record_checksum` (SHA-256 of canonical JSON, without `updated_at`) and `preview_checksum` |
 | `conflict.py` | `WriteMode`, `WriteAction`, and `decide_write`: the one function that decides write, skip, or `ConflictError`, for every backend |

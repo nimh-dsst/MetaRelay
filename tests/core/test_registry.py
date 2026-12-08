@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import Any
 
 import pydantic
@@ -324,6 +325,18 @@ class TestMigrations:
         with pytest.raises(ValidationError, match=r"v1 to v2 gave an invalid payload"):
             registry.upgrade_payload("app.fiber", 1, {"diameter": 1})
 
+    def test_each_step_is_validated_not_only_the_last(self) -> None:
+        # The bad v1 to v2 result passes through v2_to_v3 unchanged, so
+        # checking only the final payload would blame v2 to v3.
+        registry = SchemaRegistry()
+        for version, model in ((1, V1), (2, V2), (3, V3)):
+            registry.register("app.fiber", version, model)
+        registry.register_migration("app.fiber", 1, lambda payload: {"diameter_um": "wide"})
+        registry.register_migration("app.fiber", 2, v2_to_v3)
+        with pytest.raises(ValidationError, match=r"v1 to v2 gave an invalid payload") as caught:
+            registry.upgrade_payload("app.fiber", 1, {"diameter": 1}, to_version=3)
+        assert [d["loc"] for d in caught.value.details] == [("diameter_um",)]
+
     def test_both_versions_must_be_registered_first(self) -> None:
         registry = SchemaRegistry()
         registry.register("app.fiber", 1, V1)
@@ -349,6 +362,47 @@ def test_json_schema_names_the_schema_and_describes_the_payload() -> None:
     assert exported["x-metarelay"] == {"schema_id": "app.aliased", "schema_version": 2}
     assert exported["properties"] == {"Count": {"title": "Count", "type": "integer"}}
     assert exported["additionalProperties"] is False
+
+
+def test_a_model_cannot_override_the_registry_keywords() -> None:
+    class Claims(pydantic.BaseModel):
+        model_config = pydantic.ConfigDict(
+            extra="forbid",
+            json_schema_extra={
+                "$schema": "http://example.com/other",
+                "x-metarelay": {"schema_id": "app.other", "schema_version": 9},
+            },
+        )
+
+        name: str
+
+    registry = SchemaRegistry()
+    registry.register("app.claims", 1, Claims)
+    exported = registry.json_schema("app.claims", 1)
+    assert exported["$schema"] == "https://json-schema.org/draft/2020-12/schema"
+    assert exported["x-metarelay"] == {"schema_id": "app.claims", "schema_version": 1}
+
+
+def test_a_model_json_schema_cannot_describe_is_a_configuration_error() -> None:
+    class Hook(pydantic.BaseModel):
+        model_config = pydantic.ConfigDict(extra="forbid")
+
+        callback: Callable[[], None]
+
+    registry = SchemaRegistry()
+    registry.register("app.hook", 2, Hook)
+    with pytest.raises(ConfigurationError, match=r"JSON Schema of app\.hook v2"):
+        registry.json_schema("app.hook", 2)
+
+
+def test_a_plain_model_error_message_has_no_input_values() -> None:
+    registry = SchemaRegistry()
+    registry.register("app.count", 1, _PlainCount)
+    with pytest.raises(ValidationError) as caught:
+        registry.validate_payload("app.count", 1, {"count": "hunter2-not-for-logs"})
+    assert "hunter2" not in str(caught.value)
+    assert caught.value.__cause__ is None
+    assert "count: Input should be a valid integer" in str(caught.value)
 
 
 def test_a_schema_model_error_names_the_schema() -> None:

@@ -32,7 +32,7 @@ import pydantic
 from pydantic_core import PydanticSerializationError
 
 from metarelay.core.errors import ConfigurationError, ValidationError
-from metarelay.core.model import error_details
+from metarelay.core.model import describe_errors, error_details
 
 __all__ = ["Migration", "SchemaRegistry", "SchemaSpec", "default_registry", "register_schema"]
 
@@ -202,7 +202,8 @@ class SchemaRegistry:
             except ValidationError as error:
                 raise ValidationError(
                     f"Migrating {schema_id} from v{step} to v{step + 1} gave an invalid "
-                    f"payload: {error}"
+                    f"payload: {error}",
+                    details=error.details,
                 ) from None
         return current
 
@@ -212,15 +213,24 @@ class SchemaRegistry:
         Describes the payload as the model reads it, by the names it saves.
         A validator written in Python can be stricter than the JSON Schema
         says. The extra ``x-metarelay`` keyword names the schema ID and
-        version.
+        version; the model can't override it or ``$schema``.
+
+        Raises ``ConfigurationError`` if the model has a field JSON Schema
+        can't describe (a ``Callable``, say).
         """
         model = self.get(schema_id, version).model
-        exported = model.model_json_schema(by_alias=True, mode="validation")
-        return {
+        try:
+            exported = model.model_json_schema(by_alias=True, mode="validation")
+        except pydantic.PydanticUserError as error:
+            raise ConfigurationError(
+                f"Can't export the JSON Schema of {schema_id} v{version}: {error.message}"
+            ) from error
+        ours = {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "x-metarelay": {"schema_id": schema_id, "schema_version": version},
-            **exported,
         }
+        # Ours first, as readers expect, and the model's own copies dropped.
+        return {**ours, **{key: value for key, value in exported.items() if key not in ours}}
 
     def __contains__(self, key: object) -> bool:
         return key in self._specs
@@ -262,10 +272,12 @@ class SchemaRegistry:
         try:
             validated = model.model_validate(payload)
         except pydantic.ValidationError as error:
+            # Built here, not from str(error), which holds the input values.
             raise ValidationError(
-                f"Payload is not valid for {schema_id} v{version}: {error}",
+                f"Payload is not valid for {schema_id} v{version}: "
+                f"{describe_errors(error, 'payload')}",
                 details=error_details(error),
-            ) from error
+            ) from None
         except ValidationError as error:  # a SchemaModel translates its own errors
             raise ValidationError(
                 f"Payload is not valid for {schema_id} v{version}: {error}",
@@ -277,8 +289,12 @@ class SchemaRegistry:
             return normal  # already normal (a record read back): the round trip holds
         try:
             again = _json_form(model.model_validate(normal), what)
-        except (pydantic.ValidationError, ValidationError) as error:
-            raise ValidationError(f"{what} would not read back after saving: {error}") from error
+        except pydantic.ValidationError as error:
+            raise ValidationError(
+                f"{what} would not read back after saving: {describe_errors(error, 'payload')}"
+            ) from None
+        except ValidationError as error:
+            raise ValidationError(f"{what} would not read back after saving: {error}") from None
         if again != normal:
             raise ValidationError(
                 f"{what} reads back as something different after saving, so its checksum "

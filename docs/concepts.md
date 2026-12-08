@@ -127,8 +127,11 @@ Every backend raises the same errors, all subclasses of `MetaRelayError`:
 
 A `ValidationError` from a model also lists each problem in `details`: the
 field's path (`loc`), what is wrong (`msg`) and pydantic's code for it
-(`type`), so an app can show each one next to its field. Like the message,
-it never holds the bad input.
+(`type`), so an app can show each one next to its field. For a `Record`, a
+payload problem's path starts with `payload`. Neither the message nor
+`details` copies the bad input in, but the problem text is passed through as
+the model gives it: a validator that names the value in its own message
+shows that value.
 
 ## Credentials
 

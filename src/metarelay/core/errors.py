@@ -95,9 +95,13 @@ class ErrorDetail(TypedDict):
     """One problem a model found, as ``ValidationError.details`` lists it."""
 
     loc: tuple[str | int, ...]
-    """Where the bad value is: field names and list positions, from the model's top."""
+    """Where the bad value is: field names and list positions, from the top of
+    the model that was validated. For a ``Record``, a payload problem starts
+    with ``"payload"``."""
     msg: str
-    """What is wrong with it, as the error message says it."""
+    """What is wrong with it, as the error message says it. Passed through
+    from the model, so a validator's own text (or a bad union tag) appears
+    here as written."""
     type: str
     """Pydantic's code for the problem, such as ``int_parsing`` or ``missing``."""
 
@@ -109,8 +113,13 @@ class ValidationError(MetaRelayError, ValueError):
     working.
 
     ``details`` lists each problem when the error comes from a model, so an
-    app can show each one next to its field. Like the message, it never holds
-    the bad input. It is empty for an error MetaRelay raised by hand.
+    app can show each one next to its field. It is empty for an error
+    MetaRelay raised by hand.
+
+    Neither the message nor ``details`` includes pydantic's ``input`` or
+    ``ctx`` fields. Problem text is passed through as the model gives it, so
+    a validator that puts a value in its own message (or a discriminated
+    union naming a bad tag) shows that value.
     """
 
     details: tuple[ErrorDetail, ...]

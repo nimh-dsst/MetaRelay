@@ -197,5 +197,30 @@ def test_a_bad_payload_keeps_the_details_of_each_problem() -> None:
     }
     with pytest.raises(ValidationError) as caught:
         Record.model_validate(data, context={"registry": registry})
-    # Paths are relative to the payload, as the message's are.
-    assert [(d["loc"], d["type"]) for d in caught.value.details] == [(("count",), "int_parsing")]
+    assert [(d["loc"], d["type"]) for d in caught.value.details] == [
+        (("payload", "count"), "int_parsing")
+    ]
+
+
+def test_envelope_and_payload_problems_are_both_kept_and_told_apart() -> None:
+    class Named(pydantic.BaseModel):
+        model_config = pydantic.ConfigDict(extra="forbid")
+
+        record_id: int
+
+    registry = SchemaRegistry()
+    registry.register("app.named", 1, Named)
+    data = {
+        "schema_id": "app.named",
+        "schema_version": 1,
+        "record_id": "not a valid id!",
+        "payload": {"record_id": "x"},
+    }
+    with pytest.raises(ValidationError) as caught:
+        Record.model_validate(data, context={"registry": registry})
+    assert [(d["loc"], d["type"]) for d in caught.value.details] == [
+        (("record_id",), "value_error"),
+        (("payload", "record_id"), "int_parsing"),
+    ]
+    assert "record_id:" in str(caught.value)
+    assert "payload: Payload is not valid for app.named v1" in str(caught.value)
