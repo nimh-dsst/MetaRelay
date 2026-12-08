@@ -2,7 +2,7 @@
 
 Uses the example payloads of MetaRelay's own schemas: every ``devices.*``
 record, the ``fiber_photometry.fiber_photometry`` record, and the
-``subject`` record. Writes the file to a temporary folder, or to the path
+``nwb.subject`` record. Writes the file to a temporary folder, or to the path
 given, and checks it with pynwb's validator. Needs ``metarelay[nwb]``. From
 the repository root::
 

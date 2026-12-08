@@ -22,7 +22,7 @@ MetaRelay ships these schemas:
 | --- | --- | --- |
 | `devices.excitation_source`, `devices.pulsed_excitation_source`, `devices.photodetector`, `devices.dichroic_mirror`, `devices.optical_filter`, `devices.band_optical_filter`, `devices.edge_optical_filter`, `devices.optical_fiber`, `devices.optical_lens` | the device models in `metarelay.schemas.devices` | `ndx-ophys-devices` 0.3.1, in `NWBFile.devices` |
 | `fiber_photometry.fiber_photometry` | `FiberPhotometry` | `ndx-fiber-photometry` 0.2.4, in `NWBFile.lab_meta_data` |
-| `subject` | `Subject` | NWB core, as `NWBFile.subject` |
+| `nwb.subject` | `Subject` | NWB core, as `NWBFile.subject` |
 
 A record is something a lab keeps on its own that NWB also stores on its
 own. Everything else (device models, a fiber's insertion, indicators,
@@ -97,7 +97,7 @@ same. A different object under the same type and name raises
   container, with its `fiber_photometry_table` and its
   `fiber_photometry_indicators`. Each indicator holds the injection that
   delivered it, and the injection holds its vector.
-- one `subject` record.
+- one `nwb.subject` record.
 
 Each row of `fiber_photometry_table.rows` is one fiber and one light path.
 Its fields are the table's columns, and it names its devices and its

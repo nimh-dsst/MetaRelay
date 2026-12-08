@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "x-metarelay": {
-    "schema_id": "subject",
+    "schema_id": "nwb.subject",
     "schema_version": 1
   },
   "additionalProperties": false,

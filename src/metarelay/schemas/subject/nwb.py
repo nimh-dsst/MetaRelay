@@ -1,4 +1,4 @@
-"""Build the NWB ``Subject`` from a ``subject`` record.
+"""Build the NWB ``Subject`` from an ``nwb.subject`` record.
 
 Imports ``pynwb``, so it is imported only when the builder is loaded
 (``SchemaDefinition.load_to_nwb``) or imported on purpose. Install it with

@@ -6,7 +6,7 @@ core), field for field. NWB requires none of these fields, so the builder
 accepts any payload, but archives such as DANDI expect ``subject_id``,
 ``species``, ``sex``, and ``age`` or ``date_of_birth``.
 
-The subject is a **record**, schema ID ``subject``: a lab keeps it on its
+The subject is a **record**, schema ID ``nwb.subject``: a lab keeps it on its
 own, and NWB stores it on its own, as ``NWBFile.subject``. Its ``to_nwb``
 builder is ``metarelay.schemas.subject.nwb.add_subject``.
 """
@@ -83,7 +83,7 @@ class Subject(NdxModel):
 
 
 SUBJECT = SchemaDefinition(
-    schema_id="subject",
+    schema_id="nwb.subject",
     models={1: Subject},
     examples={
         1: [
