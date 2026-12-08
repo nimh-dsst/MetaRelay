@@ -32,7 +32,7 @@ uv run python -m examples.save_metadata "file://$PWD/metadata"
 | File | Holds |
 | --- | --- |
 | [`examples/login.py`](../examples/login.py) | `open_session(uri)`: `connect()` for most backends (eLabFTW reads its API key from `METARELAY_ELABFTW_TOKEN`, GitHub its token from `METARELAY_GITHUB_TOKEN`), the browser login for LabArchives |
-| [`examples/lab_schemas.py`](../examples/lab_schemas.py) | The `lab.implant` schema every example uses. Used until MetaRelay ships its own schemas |
+| [`examples/lab_schemas.py`](../examples/lab_schemas.py) | The `lab.implant` schema every example uses, registered the way an application registers its own |
 
 ## How they stay correct
 

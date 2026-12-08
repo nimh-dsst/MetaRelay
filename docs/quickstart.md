@@ -14,8 +14,9 @@ pip install metarelay
 
 ## Register a schema
 
-Every record follows a registered schema. MetaRelay's own schemas are not
-written yet, so register a small one. Save this as `lab_schemas.py`:
+Every record follows a registered schema. MetaRelay ships schemas for
+devices, fiber photometry, and the subject. For anything else, register
+your own. Here, register a small one. Save this as `lab_schemas.py`:
 
 <!-- example: lab_schemas.py#schema -->
 ```python

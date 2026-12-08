@@ -1,7 +1,8 @@
 """The schema every example uses. Importing this module registers it.
 
-MetaRelay's own fiber-photometry and microscopy schemas are planned. Until
-then, the examples register a small one the way an application would.
+MetaRelay ships device, fiber-photometry, and subject schemas, and
+microscopy schemas are planned. The examples register a small one of their
+own, the way an application would for its other records.
 """
 
 # [docs:schema]
