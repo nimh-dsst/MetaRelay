@@ -16,9 +16,11 @@ from __future__ import annotations
 from typing import Any, ClassVar
 
 import pydantic
-from pydantic import ConfigDict
+from pydantic import GetJsonSchemaHandler
+from pydantic.json_schema import JsonSchemaValue
+from pydantic_core import CoreSchema
 
-from metarelay.core.errors import ValidationError
+from metarelay.core.errors import ErrorDetail, ValidationError
 from metarelay.core.model import SchemaModel
 
 __all__ = [
@@ -27,6 +29,7 @@ __all__ = [
     "NDX_TYPE_KEY",
     "NWB_NAME_PATTERN",
     "NdxModel",
+    "is_metarelay_extension",
     "metarelay_extension",
     "missing_ndx_fields",
     "ndx_required",
@@ -42,14 +45,11 @@ METARELAY_EXTENSION_KEY = "x-metarelay-extension"
 NDX_TYPE_KEY = "x-ndx-type"
 """JSON Schema keyword naming the NWB extension type a model maps onto."""
 
-NWB_NAME_PATTERN = r"^[^/:]+$"
-"""What NWB accepts as an object name: not empty, with no ``/`` or ``:``."""
-
-
-def _add_ndx_type(schema: dict[str, Any], cls: type) -> None:
-    ndx_type = getattr(cls, "ndx_type", None)
-    if ndx_type is not None:
-        schema[NDX_TYPE_KEY] = ndx_type
+NWB_NAME_PATTERN = r"^(?:[^/:\x00.][^/:\x00]*|\.[^/:\x00.][^/:\x00]*|\.\.[^/:\x00]+)$"
+"""What NWB accepts as an object name: not empty, with no ``/``, ``:``, or NUL
+character, and not ``.`` or ``..``. Other names with dots, such as
+``.hidden`` or ``led.470``, are fine. Written without lookarounds, so every
+JSON Schema validator can run it."""
 
 
 class NdxModel(SchemaModel):
@@ -59,10 +59,21 @@ class NdxModel(SchemaModel):
     ``"ExcitationSource"``, and name their fields as the type's attributes.
     """
 
-    model_config = ConfigDict(json_schema_extra=_add_ndx_type)
-
     ndx_type: ClassVar[str]
     """The NWB extension type this model maps onto, such as ``"OpticalFiber"``."""
+
+    @classmethod
+    def __get_pydantic_json_schema__(
+        cls, core_schema: CoreSchema, handler: GetJsonSchemaHandler
+    ) -> JsonSchemaValue:
+        # Added here, not through model_config's json_schema_extra, so a
+        # subclass that sets its own json_schema_extra can't drop it.
+        schema = super().__get_pydantic_json_schema__(core_schema, handler)
+        schema = handler.resolve_ref_schema(schema)
+        ndx_type = getattr(cls, "ndx_type", None)
+        if ndx_type is not None:
+            schema[NDX_TYPE_KEY] = ndx_type
+        return schema
 
     def ndx_fields_given_otherwise(self) -> frozenset[str]:
         """NDX-required fields left empty that this payload supplies another way.
@@ -118,27 +129,60 @@ def _is_ndx_required(field: pydantic.fields.FieldInfo) -> bool:
 def missing_ndx_fields(payload: NdxModel) -> list[str]:
     """The NDX-required fields ``payload`` leaves empty, as dotted paths.
 
-    Looks inside nested models that are set, so a device whose ``model``
-    has no manufacturer gives ``["model.manufacturer"]``. An empty list
-    means NWB can be built from it.
+    Looks inside nested models that are set, and inside lists of them, so a
+    device whose ``model`` has no manufacturer gives
+    ``["model.manufacturer"]`` and a list whose second item has no name
+    gives ``["items[1].name"]``. A required list that is empty counts as
+    missing, since NWB needs at least one item. ``require_ndx_fields``
+    raises with the same fields, one ``ErrorDetail`` each.
     """
-    missing: list[str] = []
-    given_otherwise = payload.ndx_fields_given_otherwise()
-    for name, field in type(payload).model_fields.items():
-        value = getattr(payload, name)
-        if value is None:
-            if _is_ndx_required(field) and name not in given_otherwise:
-                missing.append(name)
-        elif isinstance(value, NdxModel):
-            missing.extend(f"{name}.{inner}" for inner in missing_ndx_fields(value))
-    return missing
+    return [_dotted(loc) for loc, _ in _missing(payload)]
 
 
 def require_ndx_fields(payload: NdxModel) -> None:
-    """Raise ``ValidationError`` naming every NDX-required field ``payload`` lacks."""
-    missing = missing_ndx_fields(payload)
+    """Raise ``ValidationError`` naming every NDX-required field ``payload`` lacks.
+
+    Its ``details`` has one ``ErrorDetail`` per missing field, of type
+    ``"ndx_required"``, with the field's ``loc`` from the top of ``payload``,
+    such as ``("model", "manufacturer")`` or ``("vectors", 0, "name")``.
+    """
+    missing = _missing(payload)
     if missing:
         raise ValidationError(
             f"Can't build NWB {payload.ndx_type} from this payload: it needs "
-            f"{', '.join(missing)}, which the NWB extension requires."
+            f"{', '.join(_dotted(loc) for loc, _ in missing)}, which the NWB extension requires.",
+            details=[
+                ErrorDetail(
+                    loc=loc,
+                    msg=f"NWB {owner.ndx_type} requires this field",
+                    type="ndx_required",
+                )
+                for loc, owner in missing
+            ],
         )
+
+
+def _missing(payload: NdxModel) -> list[tuple[tuple[str | int, ...], NdxModel]]:
+    """Each NDX-required field left empty, as its loc and the model it belongs to."""
+    missing: list[tuple[tuple[str | int, ...], NdxModel]] = []
+    given_otherwise = payload.ndx_fields_given_otherwise()
+    for name, field in type(payload).model_fields.items():
+        value = getattr(payload, name)
+        if value is None or (isinstance(value, list | tuple) and not value):
+            if _is_ndx_required(field) and name not in given_otherwise:
+                missing.append(((name,), payload))
+        elif isinstance(value, NdxModel):
+            missing.extend(((name, *loc), owner) for loc, owner in _missing(value))
+        elif isinstance(value, list | tuple):
+            for index, item in enumerate(value):
+                if isinstance(item, NdxModel):
+                    missing.extend(((name, index, *loc), owner) for loc, owner in _missing(item))
+    return missing
+
+
+def _dotted(loc: tuple[str | int, ...]) -> str:
+    """A loc as text: ``("rows", 1, "location")`` is ``"rows[1].location"``."""
+    text = ""
+    for part in loc:
+        text += f"[{part}]" if isinstance(part, int) else f".{part}" if text else part
+    return text

@@ -47,7 +47,7 @@ def add_device(payload: Device, nwbfile: pynwb.NWBFile) -> pynwb.device.Device:
     if payload.model is not None:
         kwargs["model"], is_new = _device_model(payload.model, nwbfile)
         new_model = kwargs["model"] if is_new else None
-    device = _ndx_class(payload)(**kwargs)
+    device = _build(payload, kwargs)
     # Change the file only once everything is built, so a failure leaves it as it was.
     if new_model is not None:
         nwbfile.add_device_model(new_model)
@@ -67,7 +67,7 @@ def to_ndx(payload: NdxModel) -> Any:
             f"Add a {payload.ndx_type} to an NWB file with add_device, not to_ndx."
         )
     require_ndx_fields(payload)
-    return _ndx_class(payload)(**_ndx_kwargs(payload))
+    return _build(payload, _ndx_kwargs(payload))
 
 
 def _device_model(
@@ -77,7 +77,7 @@ def _device_model(
     kwargs = _ndx_kwargs(payload)
     existing = nwbfile.device_models.get(payload.name)
     if existing is None:
-        return _ndx_class(payload)(**kwargs), True
+        return _build(payload, kwargs), True
     same = type(existing) is _ndx_class(payload) and all(
         _plain(getattr(existing, field)) == _plain(kwargs.get(field))
         for field in type(payload).model_fields
@@ -105,12 +105,29 @@ def _ndx_kwargs(payload: NdxModel, exclude: Collection[str] = ()) -> dict[str, A
 def _ndx_value(value: Any) -> Any:
     """A field value in the form NWB takes. Nested models are built, in lists too."""
     if isinstance(value, NdxModel):
-        return _ndx_class(value)(**_ndx_kwargs(value))
+        return _build(value, _ndx_kwargs(value))
     if isinstance(value, date):
         return value.isoformat()  # NDX stores dates as text
     if isinstance(value, list | tuple):
         return [_ndx_value(item) for item in value]
     return value
+
+
+def _build(payload: NdxModel, kwargs: dict[str, Any]) -> Any:
+    """The NDX object for ``payload``, built from ``kwargs``.
+
+    The one place NDX constructors are called, so a value NDX refuses (its
+    own check, beyond what the models check) is a ``ValidationError`` too.
+    """
+    ndx_class = _ndx_class(payload)
+    try:
+        return ndx_class(**kwargs)
+    except (TypeError, ValueError) as error:
+        # Not the native message: it can quote the values (AGENTS.md).
+        raise ValidationError(
+            f"NWB refused to build {payload.ndx_type} {getattr(payload, 'name', None)!r} "
+            f"from this payload ({type(error).__name__} from {ndx_class.__module__})."
+        ) from None
 
 
 def _ndx_class(payload: NdxModel) -> type:

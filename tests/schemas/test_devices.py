@@ -12,12 +12,14 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
+from pydantic import ConfigDict
 
 from metarelay import ValidationError
 from metarelay.schemas.definition import SchemaDefinition
 from metarelay.schemas.devices import (
     SCHEMAS,
     BandOpticalFilter,
+    Device,
     ExcitationSource,
     FiberInsertion,
     Indicator,
@@ -27,7 +29,7 @@ from metarelay.schemas.devices import (
     ViralVector,
     ViralVectorInjection,
 )
-from metarelay.schemas.ndx import NdxModel, missing_ndx_fields
+from metarelay.schemas.ndx import NdxModel, missing_ndx_fields, ndx_required, require_ndx_fields
 
 BY_ID = {definition.schema_id: definition for definition in SCHEMAS}
 
@@ -124,16 +126,43 @@ class TestRecordModels:
         with pytest.raises(ValidationError, match="wavelength_range_in_nm"):
             PhotodetectorModel.model_validate({"wavelength_range_in_nm": bad})
 
-    @pytest.mark.parametrize("name", ["", "rig/led", "rig:led"])
+    @pytest.mark.parametrize("name", ["", "rig/led", "rig:led", ".", "..", "a\x00b"])
     def test_a_name_must_be_one_nwb_accepts(self, name: str) -> None:
+        # "." can't be written to HDF5, and "a\x00b" reads back as "a".
         with pytest.raises(ValidationError, match="name"):
             ExcitationSource.model_validate({"name": name})
+
+    @pytest.mark.parametrize("name", [".hidden", "..x", "...x", "led.470", "led 470"])
+    def test_a_name_may_contain_dots(self, name: str) -> None:
+        assert ExcitationSource.model_validate({"name": name}).name == name
+
+    @pytest.mark.parametrize("model", [Device, ExcitationSource, OpticalFiber])
+    def test_a_device_cant_be_named_models(self, model: type[NdxModel]) -> None:
+        # NWB keeps device models in /general/devices/models, so a device
+        # named "models" makes a file that can't be read back.
+        with pytest.raises(ValidationError, match="device models") as caught:
+            model.model_validate({"name": "models"})
+        assert [detail["loc"] for detail in caught.value.details] == [("name",)]
 
     def test_injection_date_is_a_date(self) -> None:
         injection = ViralVectorInjection.model_validate(INJECTION)
         assert injection.injection_date == date(2026, 3, 2)
         with pytest.raises(ValidationError, match="injection_date"):
             ViralVectorInjection.model_validate({"injection_date": "March 2"})
+
+
+class VectorList(NdxModel):
+    """Test-only: a model with a list of models, as a table's rows will be."""
+
+    ndx_type: ClassVar[str] = "VectorList"
+    vectors: list[ViralVector] | None = ndx_required()
+
+
+class VectorTuple(NdxModel):
+    """Test-only: VectorList with a tuple."""
+
+    ndx_type: ClassVar[str] = "VectorTuple"
+    vectors: tuple[ViralVector, ...] | None = ndx_required()
 
 
 class TestMissingNdxFields:
@@ -152,6 +181,19 @@ class TestMissingNdxFields:
 
     def test_an_optional_model_left_out_is_not_missing(self) -> None:
         assert missing_ndx_fields(BandOpticalFilter(name="filter")) == []
+
+    @pytest.mark.parametrize("model", [VectorList, VectorTuple])
+    def test_looks_inside_lists_of_models(self, model: type[NdxModel]) -> None:
+        payload = model.model_validate({"vectors": [VECTOR, {"name": "v"}]})
+        assert missing_ndx_fields(payload) == [
+            "vectors[1].construct_name",
+            "vectors[1].manufacturer",
+            "vectors[1].titer_in_vg_per_ml",
+        ]
+
+    @pytest.mark.parametrize("model", [VectorList, VectorTuple])
+    def test_a_required_list_that_is_empty_is_missing(self, model: type[NdxModel]) -> None:
+        assert missing_ndx_fields(model.model_validate({"vectors": []})) == ["vectors"]
 
     def test_follows_links_to_other_objects(self) -> None:
         injection = {**INJECTION, "viral_vector": {"name": "aav"}}
@@ -220,6 +262,41 @@ def test_each_record_builds_the_matching_ndx_device(
         io.close()
 
 
+class TestRequireNdxFields:
+    def test_gives_one_detail_per_missing_field(self) -> None:
+        fiber = OpticalFiber.model_validate({"name": "fiber", "model": {"name": "MFC"}})
+        with pytest.raises(ValidationError) as caught:
+            require_ndx_fields(fiber)
+        assert [detail["loc"] for detail in caught.value.details] == [
+            ("model", "manufacturer"),
+            ("model", "numerical_aperture"),
+            ("fiber_insertion",),
+        ]
+        assert {detail["type"] for detail in caught.value.details} == {"ndx_required"}
+        assert "OpticalFiberModel" in caught.value.details[0]["msg"]
+        assert "OpticalFiber " in caught.value.details[2]["msg"]
+
+    def test_gives_list_positions_in_the_loc(self) -> None:
+        with pytest.raises(ValidationError) as caught:
+            require_ndx_fields(VectorList.model_validate({"vectors": [VECTOR, {"name": "v"}]}))
+        assert caught.value.details[0]["loc"] == ("vectors", 1, "construct_name")
+        assert "vectors[1].construct_name" in str(caught.value)
+
+
+class TestNdxJsonSchema:
+    def test_every_model_names_its_ndx_type(self) -> None:
+        assert OpticalFiber.model_json_schema()["x-ndx-type"] == "OpticalFiber"
+
+    def test_a_subclass_with_its_own_json_schema_extra_keeps_its_ndx_type(self) -> None:
+        class Documented(ViralVector):
+            ndx_type: ClassVar[str] = "ViralVector"
+            model_config = ConfigDict(json_schema_extra={"examples": [{}]})
+
+        schema = Documented.model_json_schema()
+        assert schema["examples"] == [{}]
+        assert schema["x-ndx-type"] == "ViralVector"
+
+
 class TestAddDevice:
     def test_an_incomplete_device_names_what_ndx_needs(self, nwbfile: Any) -> None:
         from metarelay.schemas.devices.nwb import add_device
@@ -230,7 +307,50 @@ class TestAddDevice:
         message = str(caught.value)
         assert "OpticalFiber" in message
         assert "model.manufacturer, model.numerical_aperture, fiber_insertion" in message
+        assert caught.value.details[0]["loc"] == ("model", "manufacturer")
         assert len(nwbfile.devices) == len(nwbfile.device_models) == 0
+
+    def test_a_model_of_another_type_under_the_same_name_is_refused(self, nwbfile: Any) -> None:
+        from metarelay.schemas.devices.nwb import add_device
+
+        # Every field a plain DeviceModel has is the same: only the type differs.
+        source = ExcitationSource.model_validate(
+            {
+                "name": "led-470",
+                "model": {
+                    "name": "M",
+                    "manufacturer": "X",
+                    "source_type": "LED",
+                    "excitation_mode": "one-photon",
+                    "wavelength_range_in_nm": [450.0, 490.0],
+                },
+            }
+        )
+        add_device(source, nwbfile)
+        plain = Device.model_validate(
+            {"name": "camera", "model": {"name": "M", "manufacturer": "X"}}
+        )
+        with pytest.raises(ValidationError, match="different device model named 'M'"):
+            add_device(plain, nwbfile)
+        assert list(nwbfile.devices) == ["led-470"]
+
+    def test_a_device_ndx_refuses_leaves_the_file_as_it_was(
+        self, nwbfile: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import ndx_ophys_devices
+
+        from metarelay.schemas.devices.nwb import add_device
+
+        def refuse(*args: Any, **kwargs: Any) -> None:
+            raise TypeError("hdmf docval refused it")
+
+        monkeypatch.setattr(ndx_ophys_devices, "ExcitationSource", refuse)
+        source = ExcitationSource.model_validate(example("excitation_source"))
+        with pytest.raises(ValidationError, match="ExcitationSource 'led-470'") as caught:
+            add_device(source, nwbfile)
+        assert caught.value.__cause__ is None and caught.value.__suppress_context__
+        assert len(nwbfile.device_models) == 0
+        assert len(nwbfile.devices) == 0
 
     def test_devices_that_share_a_model_add_it_once(self, nwbfile: Any, tmp_path: Path) -> None:
         from metarelay.schemas.devices.nwb import add_device
@@ -270,7 +390,6 @@ class TestAddDevice:
     def test_a_plain_device_builds_the_nwb_core_types(self, nwbfile: Any) -> None:
         from pynwb.device import Device as NwbDevice
 
-        from metarelay.schemas.devices import Device
         from metarelay.schemas.devices.nwb import add_device
 
         payload = Device.model_validate(
@@ -297,13 +416,6 @@ class TestAddDevice:
         add_device(source, nwbfile)
         with pytest.raises(ValidationError, match="already has a device named 'led-470'"):
             add_device(source, nwbfile)
-
-
-class VectorList(NdxModel):
-    """Test-only: a model with a list of models, as a table's rows will be."""
-
-    ndx_type: ClassVar[str] = "VectorList"
-    vectors: list[ViralVector] | None = None
 
 
 class TestToNdx:
@@ -356,6 +468,14 @@ class TestToNdx:
 
         with pytest.raises(ValidationError, match="with add_device"):
             to_ndx(ExcitationSource.model_validate(example("excitation_source")))
+
+    def test_a_model_in_a_list_ndx_refuses_raises_validation_error(self, nwbfile: Any) -> None:
+        # Skipping require_ndx_fields on purpose: NDX's own refusal is translated too.
+        from metarelay.schemas.devices.nwb import _ndx_kwargs
+
+        payload = VectorList.model_validate({"vectors": [{"name": "v"}]})
+        with pytest.raises(ValidationError, match="ViralVector 'v'"):
+            _ndx_kwargs(payload)
 
     def test_models_in_a_list_are_built_too(self, nwbfile: Any) -> None:
         import ndx_ophys_devices

@@ -33,7 +33,7 @@ import math
 from datetime import date
 from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, Field, model_validator
+from pydantic import AfterValidator, Field, field_validator, model_validator
 
 from metarelay.schemas.definition import NdxTarget, SchemaDefinition
 from metarelay.schemas.ndx import (
@@ -135,6 +135,16 @@ class Device(NdxModel):
     """Serial number of this device."""
     model: DeviceModel | None = None
     """The device's model. NWB stores it once and links each device to it."""
+
+    @field_validator("name")
+    @classmethod
+    def _not_the_device_models_group(cls, name: str | None) -> str | None:
+        if name == "models":
+            raise ValueError(
+                'a device can\'t be named "models": NWB keeps the device models '
+                "under that name, next to the devices"
+            )
+        return name
 
 
 # -- Excitation sources ---------------------------------------------------------

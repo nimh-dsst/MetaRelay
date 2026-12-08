@@ -42,13 +42,16 @@ validates. The fields the extension requires are marked
 `"x-ndx-required": true` in the JSON Schema. `missing_ndx_fields(payload)`
 lists the ones a payload still lacks, as dotted paths such as
 `model.manufacturer`. The NWB builders refuse a payload until that list is
-empty, with a `ValidationError` naming the fields.
+empty, with a `ValidationError` naming the fields. Its `details` has one
+entry per field, of type `"ndx_required"`, with the field's `loc`, such as
+`("model", "manufacturer")`.
 
 Where the models are stricter than the extension: `hemisphere` is only
 `"left"` or `"right"` (describe a bilateral injection as two), lengths,
 wavelengths, volumes, and titers must be positive, a wavelength range must
-be in order, a name can't contain `/` or `:`, and `injection_date` is a
-date, written to NWB as ISO 8601 text.
+be in order, a name can't contain `/`, `:`, or a NUL character or be `.` or
+`..`, a device can't be named `models` (NWB keeps the device models under
+that name), and `injection_date` is a date, written to NWB as ISO 8601 text.
 
 One field is MetaRelay's own, not the extension's: `ViralVector.titer_unknown_reason`,
 marked `"x-metarelay-extension": true` in the JSON Schema. Labs sometimes
@@ -266,6 +269,6 @@ directives sit in `eval-rst` blocks.
    :exclude-members: SCHEMAS, NDX_OPHYS_DEVICES, WavelengthRange
 
 .. automodule:: metarelay.schemas.ndx
-   :members: NdxModel, ndx_required, metarelay_extension, missing_ndx_fields,
-      require_ndx_fields
+   :members: NdxModel, ndx_required, metarelay_extension, is_metarelay_extension,
+      missing_ndx_fields, require_ndx_fields
 ```
