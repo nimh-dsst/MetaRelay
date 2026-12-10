@@ -695,17 +695,68 @@ def test_names_that_look_like_path_escapes(session: LabArchivesSession, make_rec
     assert session.read_record(path, "fiber-1").record == record
 
 
-def test_names_metarelay_cannot_address_are_left_out_of_listings(
-    session: LabArchivesSession, fake: FakeLabArchives
+def test_names_a_path_cannot_hold_are_listed_with_their_ids(
+    session: LabArchivesSession, fake: FakeLabArchives, base_url: str, make_record
 ) -> None:
-    # A dated folder like "11/12/2026" must not make the rest unlistable.
+    # A dated folder like "11/12/2026" is listed, and its listed name finds it.
     notebook = session.list_containers(ROOT)[0]
-    fake.add_node(notebook.native_id, "0", "Cohort A/B", is_page=False)
-    fake.add_node(notebook.native_id, "0", "11/12/2026", is_page=True)
-    fake.add_node(notebook.native_id, "0", " padded ", is_page=False)
-    fake.add_notebook(EMAIL, "2026/27")
-    assert {c.name for c in session.list_containers(LogicalPath((NOTEBOOK,)))} == {"Study"}
-    assert {c.name for c in session.list_containers(ROOT)} == {NOTEBOOK}
+    nodes = {
+        "Cohort A/B": fake.add_node(notebook.native_id, "0", "Cohort A/B", is_page=False),
+        "11/12/2026": fake.add_node(notebook.native_id, "0", "11/12/2026", is_page=True),
+        " padded ": fake.add_node(notebook.native_id, "0", " padded ", is_page=False),
+        "50% done": fake.add_node(notebook.native_id, "0", "50% done", is_page=False),
+    }
+    dated = fake.add_notebook(EMAIL, "2026/27")
+    with pytest.warns(DuplicateNameWarning) as caught:
+        listed = session.list_containers(LogicalPath((NOTEBOOK,)))
+    assert sorted(c.name for c in listed) == sorted(
+        [
+            "Study",
+            "50% done",  # a path can hold it: the plain name
+            f"Cohort A%2FB (id {nodes['Cohort A/B']})",
+            f"11%2F12%2F2026 (id {nodes['11/12/2026']})",
+            f"%20padded%20 (id {nodes[' padded ']})",
+        ]
+    )
+    assert [str(w.message) for w in caught] == [
+        "Some names can't be path names as they are, so MetaRelay lists them with their "
+        f"LabArchives IDs: {', '.join(repr(c.name) for c in listed if '(id ' in c.name)}. "
+        "Use these names to address them. Nothing was renamed in LabArchives."
+    ]
+    by_id = {c.native_id: c for c in listed}
+    page = by_id[nodes["11/12/2026"]]
+    assert page.holds_records
+    record = make_record()
+    session.write_record(page.path, record)
+    assert session.read_record(page.path, "fiber-1").record == record
+    folder = by_id[nodes["Cohort A/B"]]
+    assert session.ensure_container(folder.path).native_id == folder.native_id
+    made = session.ensure_container(folder.path / "M1")
+    assert {c.native_id for c in session.list_containers(folder.path)} == {made.native_id}
+
+    fresh = login(base_url)  # the notebook list is read at login
+    with pytest.warns(DuplicateNameWarning):
+        notebooks = fresh.list_containers(ROOT)
+    assert sorted(c.name for c in notebooks) == sorted([NOTEBOOK, f"2026%2F27 (nbid {dated})"])
+    (listed_dated,) = [c for c in notebooks if c.native_id == dated]
+    made = fresh.ensure_container(listed_dated.path / "Study")
+    assert fake._nodes[made.native_id].notebook_id == dated
+
+
+def test_a_duplicate_name_with_a_percent_sign_decodes_back(
+    session: LabArchivesSession, fake: FakeLabArchives, make_record
+) -> None:
+    # The name part of the ID form always encodes "%", so it decodes exactly.
+    notebook = session.list_containers(ROOT)[0]
+    pages = [fake.add_node(notebook.native_id, "0", "a%2Fb", is_page=True) for _ in "xy"]
+    fake.add_node(notebook.native_id, "0", "a/b", is_page=True)
+    with pytest.warns(DuplicateNameWarning):
+        listed = session.list_containers(LogicalPath((NOTEBOOK,)))
+    named = {c.native_id: c.name for c in listed}
+    assert [named[page] for page in pages] == [f"a%252Fb (id {page})" for page in pages]
+    for page in pages:
+        receipt = session.write_record(LogicalPath((NOTEBOOK, named[page])), make_record())
+        assert receipt.backend_ids["page_id"] == page
 
 
 def test_names_match_whatever_their_unicode_spelling(

@@ -281,10 +281,11 @@ def _escape_name(name: str) -> str:
 
 
 def _addressable(name: str) -> bool:
-    """Whether ``name`` can be part of a LogicalPath.
+    """Whether ``name`` can be part of a LogicalPath as it is.
 
-    LabArchives allows names MetaRelay can't address, like a dated folder
-    ``11/12/2026``. Listings skip them instead of failing on them.
+    LabArchives allows names a path can't hold, like a dated folder
+    ``11/12/2026`` or one with spaces around it. Listings give those the ID
+    form, whose name part is encoded (``_encode_name``).
     """
     try:
         LogicalPath((name,))
@@ -309,6 +310,8 @@ def _nfc(name: str) -> str:
 # A name can carry its LabArchives ID: "My Notebook (nbid <ID>)" for a notebook,
 # "Cohort (id <ID>)" for a folder or page (a tree ID). Only this form is read as
 # an ID, so "Session (2)" is an ordinary name. _with_id and _parse_id own it.
+# In this form the name is percent-encoded where a path can't hold it
+# ("11%2F12%2F2026 (id <ID>)"), and "%" always, so it decodes back exactly.
 _NOTEBOOK_ID, _TREE_ID = "nbid", "id"
 _WITH_ID = re.compile(r"(?P<name>.+) \((?P<tag>nbid|id) (?P<id>[^()\s]+)\)")
 
@@ -324,9 +327,28 @@ def _encode_id(node_id: str) -> str:
     )
 
 
+def _encode_name(name: str) -> str:
+    """``name`` with ``%``, ``/``, control characters, and spaces at either end
+    percent-encoded, so it fits before an ID in a path name."""
+    inner = name.strip()
+    start = name.index(inner) if inner else len(name)
+    end = start + len(inner)
+
+    def encoded(index: int, char: str) -> str:
+        if (
+            char in "%/"
+            or unicodedata.category(char) == "Cc"
+            or (char.isspace() and not start <= index < end)
+        ):
+            return quote(char, safe="")
+        return char
+
+    return "".join(encoded(index, char) for index, char in enumerate(name))
+
+
 def _with_id(node: Any, tag: str) -> str:
     """``node``'s name with its ID: ``Cohort (id <ID>)``, or ``(nbid <ID>)`` for a notebook."""
-    return f"{node.name} ({tag} {_encode_id(node.id)})"
+    return f"{_encode_name(node.name)} ({tag} {_encode_id(node.id)})"
 
 
 def _parse_id(wanted: str, tag: str) -> tuple[str, str] | None:
@@ -334,7 +356,7 @@ def _parse_id(wanted: str, tag: str) -> tuple[str, str] | None:
     match = _WITH_ID.fullmatch(wanted)
     if match is None or match["tag"] != tag:
         return None
-    return match["name"], unquote(match["id"])
+    return unquote(match["name"]), unquote(match["id"])
 
 
 def _named(nodes: Iterable[Any], wanted: str, tag: str) -> list[Any]:
@@ -356,13 +378,13 @@ def _named(nodes: Iterable[Any], wanted: str, tag: str) -> list[Any]:
 def _listed(nodes: Iterable[Any], tag: str) -> list[tuple[str, Any]]:
     """Each node with the name MetaRelay lists it under.
 
-    A node keeps its plain name when looking that name up finds it and at
-    most one folder and one page (records use the page, container operations
-    the folder). Otherwise it is listed ``_with_id``: every node sharing a
-    name that is ambiguous for either kind, and a node literally named like
-    another node's ID form. So every listed name finds the node listed, and
-    no two nodes of one kind are listed under one name. Names MetaRelay
-    can't address (with ``/`` in them) are left out.
+    A node keeps its plain name when a path can hold it and looking that
+    name up finds it and at most one folder and one page (records use the
+    page, container operations the folder). Otherwise it is listed
+    ``_with_id``: a name a path can't hold (``11/12/2026``), every node
+    sharing a name that is ambiguous for either kind, and a node literally
+    named like another node's ID form. So every listed name finds the node
+    listed, and no two nodes of one kind are listed under one name.
     """
     nodes = list(nodes)
     by_name: dict[str, list[Any]] = defaultdict(list)
@@ -374,10 +396,13 @@ def _listed(nodes: Iterable[Any], tag: str) -> list[tuple[str, Any]]:
         near = by_name[_nfc(node.name)] + (by_name[_nfc(marked[0])] if marked else [])
         found = _named(near, node.name, tag)
         kinds = Counter(other.is_dir() for other in found)
-        return any(other is node for other in found) and max(kinds.values()) == 1
+        return (
+            _addressable(node.name)
+            and any(other is node for other in found)
+            and max(kinds.values()) == 1
+        )
 
-    listed = [(node.name if plain(node) else _with_id(node, tag), node) for node in nodes]
-    return [(name, node) for name, node in listed if _addressable(name)]
+    return [(node.name if plain(node) else _with_id(node, tag), node) for node in nodes]
 
 
 def _choices(nodes: list[Any], tag: str) -> str:
@@ -477,12 +502,18 @@ class LabArchivesSession:
                 shared = (
                     f"More than one folder or page in {self._describe(parent)} has the same name"
                 )
-        with_ids = [repr(name) for name, node in listed if name != node.name]
+        with_ids = [(name, node) for name, node in listed if name != node.name]
         if with_ids:
+            reasons = []
+            if any(_addressable(node.name) for _, node in with_ids):
+                reasons.append(shared)
+            if not all(_addressable(node.name) for _, node in with_ids):
+                reasons.append("some names can't be path names as they are")
+            reason = ", and ".join(reasons)
             warnings.warn(
-                f"{shared}, so MetaRelay lists them with their LabArchives IDs: "
-                f"{', '.join(with_ids)}. Use these names to address them. "
-                "Nothing was renamed in LabArchives.",
+                f"{reason[0].upper()}{reason[1:]}, so MetaRelay lists them with their "
+                f"LabArchives IDs: {', '.join(repr(name) for name, _ in with_ids)}. "
+                "Use these names to address them. Nothing was renamed in LabArchives.",
                 DuplicateNameWarning,
                 stacklevel=2,
             )

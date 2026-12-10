@@ -141,6 +141,12 @@ ID. [ADR 0004](adr/0004-labarchives-duplicate-names.md) records why.
   `%2F`, and `%`, parentheses, spaces, and control characters are encoded
   too. Listings already show IDs that way. LabArchives IDs look like base64,
   which can contain `/`.
+- A name a path can't hold as it is (one with `/`, like a dated folder
+  `11/12/2026`, or with spaces at either end) is listed with its ID too, and
+  listing it warns with `DuplicateNameWarning`. In the ID form the name is
+  percent-encoded where it has to be: `11%2F12%2F2026 (id <ID>)`. `%` in the
+  name is always encoded (`50%25 done (id <ID>)`), so the name decodes back
+  exactly; a name listed plainly, like `50% done`, is written as it is.
 
 To show the warning to a user, catch it. Python shows a warning once per
 place in the code by default, so set it to `"always"` to see it on every
