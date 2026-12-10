@@ -1,0 +1,198 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "x-metarelay": {
+    "schema_id": "devices.photodetector",
+    "schema_version": 1
+  },
+  "$defs": {
+    "PhotodetectorModel": {
+      "additionalProperties": false,
+      "description": "A model of light detector.",
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The model's name in the NWB file, usually its common name, such as \"M470F3\".",
+          "title": "Name",
+          "x-ndx-required": true
+        },
+        "manufacturer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Manufacturer of the device model.",
+          "title": "Manufacturer",
+          "x-ndx-required": true
+        },
+        "model_number": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Model, part, or product number.",
+          "title": "Model Number"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Free-text description of the model.",
+          "title": "Description"
+        },
+        "detector_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Detector technology. Suggested values: CCD, Intensified CCD, PMT,\nPhotodiode, CMOS, EBCCD, FTIR.",
+          "title": "Detector Type",
+          "x-ndx-required": true
+        },
+        "wavelength_range_in_nm": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                },
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The range of wavelengths the detector can detect.",
+          "title": "Wavelength Range In Nm"
+        },
+        "gain": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Gain of the detector.",
+          "title": "Gain"
+        },
+        "gain_unit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Unit of ``gain``.",
+          "title": "Gain Unit"
+        }
+      },
+      "title": "PhotodetectorModel",
+      "type": "object",
+      "x-ndx-type": "PhotodetectorModel"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One light detector.",
+  "properties": {
+    "name": {
+      "anyOf": [
+        {
+          "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The device's name in the NWB file.",
+      "title": "Name",
+      "x-ndx-required": true
+    },
+    "description": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Free-text description of this device.",
+      "title": "Description"
+    },
+    "serial_number": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Serial number of this device.",
+      "title": "Serial Number"
+    },
+    "model": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PhotodetectorModel"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The detector's model."
+    }
+  },
+  "title": "Photodetector",
+  "type": "object",
+  "x-ndx-type": "Photodetector"
+}

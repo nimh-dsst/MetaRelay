@@ -1,0 +1,334 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "x-metarelay": {
+    "schema_id": "devices.optical_lens",
+    "schema_version": 1
+  },
+  "$defs": {
+    "LensPositioning": {
+      "additionalProperties": false,
+      "description": "Where a lens sits relative to the brain. NWB names it ``lens_positioning``.",
+      "properties": {
+        "positioning_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How the lens is positioned. Suggested values: \"inserted\" (in brain\ntissue), \"surface\" (above the brain or a cranial window), \"transcranial\"\n(above intact skull).",
+          "title": "Positioning Type",
+          "x-ndx-required": true
+        },
+        "target_position_ap_in_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Anteroposterior coordinate of the target, in millimeters. + is anterior,\nrelative to ``position_reference``.",
+          "title": "Target Position Ap In Mm"
+        },
+        "target_position_ml_in_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Mediolateral coordinate of the target, in millimeters. + is right,\nrelative to ``position_reference``.",
+          "title": "Target Position Ml In Mm"
+        },
+        "target_position_dv_in_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Dorsoventral coordinate of the target, in millimeters. + is up,\nrelative to ``position_reference``.",
+          "title": "Target Position Dv In Mm"
+        },
+        "depth_in_mm": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Depth of the lens in brain tissue along its optical axis, in\nmillimeters. 0 is the brain surface.",
+          "title": "Depth In Mm",
+          "x-ndx-required": true
+        },
+        "working_distance_in_mm": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Distance from the lens front element to the brain or window surface,\nin millimeters.",
+          "title": "Working Distance In Mm"
+        },
+        "position_reference": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The origin of the coordinates, such as \"(AP, ML, DV) = (0, 0, 0)\ncorresponds to bregma at the cortical surface\".",
+          "title": "Position Reference"
+        },
+        "hemisphere": {
+          "anyOf": [
+            {
+              "enum": [
+                "left",
+                "right"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Hemisphere of the target: left (ML < 0) or right (ML > 0).",
+          "title": "Hemisphere"
+        },
+        "optical_axis_angle_yaw_in_deg": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Yaw of the optical axis, in degrees (+ turns the nose right).\nRotations apply yaw, pitch, roll.",
+          "title": "Optical Axis Angle Yaw In Deg"
+        },
+        "optical_axis_angle_pitch_in_deg": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Pitch of the optical axis, in degrees (+ turns the nose up).",
+          "title": "Optical Axis Angle Pitch In Deg"
+        },
+        "optical_axis_angle_roll_in_deg": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Roll of the optical axis, in degrees (+ turns the right side down).",
+          "title": "Optical Axis Angle Roll In Deg"
+        }
+      },
+      "title": "LensPositioning",
+      "type": "object",
+      "x-ndx-type": "LensPositioning"
+    },
+    "OpticalLensModel": {
+      "additionalProperties": false,
+      "description": "A model of lens, such as an objective or a GRIN lens.",
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The model's name in the NWB file, usually its common name, such as \"M470F3\".",
+          "title": "Name",
+          "x-ndx-required": true
+        },
+        "manufacturer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Manufacturer of the device model.",
+          "title": "Manufacturer",
+          "x-ndx-required": true
+        },
+        "model_number": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Model, part, or product number.",
+          "title": "Model Number"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Free-text description of the model.",
+          "title": "Description"
+        },
+        "numerical_aperture": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Numerical aperture, such as 0.39.",
+          "title": "Numerical Aperture",
+          "x-ndx-required": true
+        },
+        "magnification": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Magnification as the manufacturer gives it, such as 60 for a 60X lens.",
+          "title": "Magnification"
+        }
+      },
+      "title": "OpticalLensModel",
+      "type": "object",
+      "x-ndx-type": "OpticalLensModel"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One lens, with where it sits relative to the brain.",
+  "properties": {
+    "name": {
+      "anyOf": [
+        {
+          "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The device's name in the NWB file.",
+      "title": "Name",
+      "x-ndx-required": true
+    },
+    "description": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Free-text description of this device.",
+      "title": "Description"
+    },
+    "serial_number": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Serial number of this device.",
+      "title": "Serial Number"
+    },
+    "model": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/OpticalLensModel"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The lens's model."
+    },
+    "lens_positioning": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LensPositioning"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Where the lens sits relative to the brain."
+    }
+  },
+  "title": "OpticalLens",
+  "type": "object",
+  "x-ndx-type": "OpticalLens"
+}

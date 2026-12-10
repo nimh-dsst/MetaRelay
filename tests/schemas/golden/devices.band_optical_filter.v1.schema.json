@@ -1,0 +1,177 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "x-metarelay": {
+    "schema_id": "devices.band_optical_filter",
+    "schema_version": 1
+  },
+  "$defs": {
+    "BandOpticalFilterModel": {
+      "additionalProperties": false,
+      "description": "A model of bandpass or bandstop filter.",
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The model's name in the NWB file, usually its common name, such as \"M470F3\".",
+          "title": "Name",
+          "x-ndx-required": true
+        },
+        "manufacturer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Manufacturer of the device model.",
+          "title": "Manufacturer",
+          "x-ndx-required": true
+        },
+        "model_number": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Model, part, or product number.",
+          "title": "Model Number"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Free-text description of the model.",
+          "title": "Description"
+        },
+        "filter_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Type of filter, such as \"Bandpass\", \"Bandstop\", \"Longpass\", or \"Shortpass\".",
+          "title": "Filter Type",
+          "x-ndx-required": true
+        },
+        "center_wavelength_in_nm": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Midpoint of the band the filter transmits or blocks, in nanometers.",
+          "title": "Center Wavelength In Nm",
+          "x-ndx-required": true
+        },
+        "bandwidth_in_nm": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Width of the band (full width at half maximum), in nanometers.",
+          "title": "Bandwidth In Nm",
+          "x-ndx-required": true
+        }
+      },
+      "title": "BandOpticalFilterModel",
+      "type": "object",
+      "x-ndx-type": "BandOpticalFilterModel"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One bandpass or bandstop filter.",
+  "properties": {
+    "name": {
+      "anyOf": [
+        {
+          "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The device's name in the NWB file.",
+      "title": "Name",
+      "x-ndx-required": true
+    },
+    "description": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Free-text description of this device.",
+      "title": "Description"
+    },
+    "serial_number": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Serial number of this device.",
+      "title": "Serial Number"
+    },
+    "model": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BandOpticalFilterModel"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The filter's model."
+    }
+  },
+  "title": "BandOpticalFilter",
+  "type": "object",
+  "x-ndx-type": "BandOpticalFilter"
+}

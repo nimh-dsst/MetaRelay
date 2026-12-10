@@ -10,5 +10,3 @@ After changing a schema on purpose, regenerate them from the repository root:
 rm -f tests/schemas/golden/*.schema.json
 uv run metarelay schema export tests/schemas/golden
 ```
-
-Empty until the first schema module lands (#9, #10).

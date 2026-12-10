@@ -1,0 +1,360 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "x-metarelay": {
+    "schema_id": "devices.optical_fiber",
+    "schema_version": 1
+  },
+  "$defs": {
+    "FiberInsertion": {
+      "additionalProperties": false,
+      "description": "Where and how a fiber was inserted into the brain. NWB names it ``fiber_insertion``.",
+      "properties": {
+        "insertion_position_ap_in_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Anteroposterior coordinate of the insertion, in millimeters. + is anterior,\nrelative to ``position_reference``.",
+          "title": "Insertion Position Ap In Mm"
+        },
+        "insertion_position_ml_in_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Mediolateral coordinate of the insertion, in millimeters. + is right,\nrelative to ``position_reference``.",
+          "title": "Insertion Position Ml In Mm"
+        },
+        "insertion_position_dv_in_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Dorsoventral coordinate of the insertion, in millimeters. + is up,\nrelative to ``position_reference``. Usually 0, the brain surface.",
+          "title": "Insertion Position Dv In Mm"
+        },
+        "depth_in_mm": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Depth the fiber was driven along its insertion angle, in millimeters.",
+          "title": "Depth In Mm"
+        },
+        "position_reference": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The origin of the coordinates, such as \"(AP, ML, DV) = (0, 0, 0)\ncorresponds to bregma at the cortical surface\".",
+          "title": "Position Reference"
+        },
+        "hemisphere": {
+          "anyOf": [
+            {
+              "enum": [
+                "left",
+                "right"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Hemisphere of the target: left (ML < 0) or right (ML > 0).",
+          "title": "Hemisphere"
+        },
+        "insertion_angle_yaw_in_deg": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Yaw at insertion, in degrees (rotation about the dorsoventral axis,\n+ turns the nose right). Rotations apply yaw, pitch, roll.",
+          "title": "Insertion Angle Yaw In Deg"
+        },
+        "insertion_angle_pitch_in_deg": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Pitch at insertion, in degrees (rotation about the left-right axis,\n+ turns the nose up).",
+          "title": "Insertion Angle Pitch In Deg"
+        },
+        "insertion_angle_roll_in_deg": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Roll at insertion, in degrees (rotation about the anteroposterior\naxis, + turns the right side down).",
+          "title": "Insertion Angle Roll In Deg"
+        }
+      },
+      "title": "FiberInsertion",
+      "type": "object",
+      "x-ndx-type": "FiberInsertion"
+    },
+    "OpticalFiberModel": {
+      "additionalProperties": false,
+      "description": "A model of optical fiber.",
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The model's name in the NWB file, usually its common name, such as \"M470F3\".",
+          "title": "Name",
+          "x-ndx-required": true
+        },
+        "manufacturer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Manufacturer of the device model.",
+          "title": "Manufacturer",
+          "x-ndx-required": true
+        },
+        "model_number": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Model, part, or product number.",
+          "title": "Model Number"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Free-text description of the model.",
+          "title": "Description"
+        },
+        "numerical_aperture": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Numerical aperture, such as 0.39.",
+          "title": "Numerical Aperture",
+          "x-ndx-required": true
+        },
+        "core_diameter_in_um": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Core diameter, in micrometers.",
+          "title": "Core Diameter In Um"
+        },
+        "active_length_in_mm": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Active length of a tapered fiber, in millimeters.",
+          "title": "Active Length In Mm"
+        },
+        "ferrule_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Product name of the ferrule.",
+          "title": "Ferrule Name"
+        },
+        "ferrule_model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Model or product ID of the ferrule.",
+          "title": "Ferrule Model"
+        },
+        "ferrule_diameter_in_mm": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Ferrule diameter, in millimeters, such as 1.25 (LC) or 2.5 (FC).",
+          "title": "Ferrule Diameter In Mm"
+        }
+      },
+      "title": "OpticalFiberModel",
+      "type": "object",
+      "x-ndx-type": "OpticalFiberModel"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One implanted optical fiber, with where it was inserted.",
+  "properties": {
+    "name": {
+      "anyOf": [
+        {
+          "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The device's name in the NWB file.",
+      "title": "Name",
+      "x-ndx-required": true
+    },
+    "description": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Free-text description of this device.",
+      "title": "Description"
+    },
+    "serial_number": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Serial number of this device.",
+      "title": "Serial Number"
+    },
+    "model": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/OpticalFiberModel"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The fiber's model."
+    },
+    "fiber_insertion": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FiberInsertion"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Where and how the fiber was inserted. NWB requires it, even if empty.",
+      "x-ndx-required": true
+    }
+  },
+  "title": "OpticalFiber",
+  "type": "object",
+  "x-ndx-type": "OpticalFiber"
+}
