@@ -7,6 +7,7 @@ runs without an account, and CI runs each one end to end.
 | --- | --- | --- |
 | [`first_write`](../examples/first_write.py) | The README's first write: write one record to `./metadata` and read it back. Run it as a script, not a module | Base install |
 | [`schema_versions`](../examples/schema_versions.py) | Define a schema with two versions and a migration, upgrade an old record, and export its JSON Schema | Base install |
+| [`fiber_photometry_nwb`](../examples/fiber_photometry_nwb.py) | Build and validate a fiber-photometry NWB file from MetaRelay's device, fiber-photometry, and subject records | `metarelay[nwb]` |
 | [`save_metadata`](../examples/save_metadata/README.md) | Write a record to any destination, read it back, update it, and handle a conflict | Base install |
 | [`open_labarchives_notebook`](../examples/open_labarchives_notebook/README.md) | Log in to LabArchives, list notebooks, open one, and load a record | `metarelay[labarchives]`, and the fake server from `docker compose up` |
 | [`open_elabftw_experiment`](../examples/open_elabftw_experiment/README.md) | Connect to eLabFTW with an API key, list entries, open one, and load a record | `metarelay[elabftw]`, and eLabFTW from `docker compose up elabftw` |
@@ -15,7 +16,7 @@ runs without an account, and CI runs each one end to end.
 
 Run them from the repository root as modules, after `uv sync` (add
 `--extra labarchives` for LabArchives, `--extra elabftw` for eLabFTW,
-`--extra github` for GitHub). `save_metadata` writes to every destination;
+`--extra github` for GitHub, `--extra nwb` for NWB). `save_metadata` writes to every destination;
 its README shows the URI and settings for
 [LabArchives](../examples/save_metadata/README.md#run-it-against-labarchives),
 [eLabFTW](../examples/save_metadata/README.md#run-it-against-elabftw), and
@@ -31,7 +32,7 @@ uv run python -m examples.save_metadata "file://$PWD/metadata"
 | File | Holds |
 | --- | --- |
 | [`examples/login.py`](../examples/login.py) | `open_session(uri)`: `connect()` for most backends (eLabFTW reads its API key from `METARELAY_ELABFTW_TOKEN`, GitHub its token from `METARELAY_GITHUB_TOKEN`), the browser login for LabArchives |
-| [`examples/lab_schemas.py`](../examples/lab_schemas.py) | The `lab.implant` schema every example uses. Used until MetaRelay ships its own schemas |
+| [`examples/lab_schemas.py`](../examples/lab_schemas.py) | The `lab.implant` schema every example uses, registered the way an application registers its own |
 
 ## How they stay correct
 

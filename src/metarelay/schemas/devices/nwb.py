@@ -7,9 +7,12 @@ Install them with ``pip install 'metarelay[nwb]'``.
 - ``add_device(payload, nwbfile)`` is the ``to_nwb`` builder of every
   ``devices.*`` record. It adds the device to ``nwbfile.devices`` and its
   model to ``nwbfile.device_models``, and returns the device.
-- ``to_ndx(payload)`` builds any other model here (an ``Indicator``, a
-  ``ViralVectorInjection``, ...) without adding it to a file, for a
-  modality's builder to place in its own container.
+- ``to_ndx(payload, reuse)`` builds any other model here (an
+  ``Indicator``, a ``ViralVectorInjection``, ...) without adding it to a
+  file, for a modality's builder to place in its own container. Pass the
+  same ``reuse`` dictionary to every call, and an object that several
+  others link to (one injection behind two indicators, one vector behind
+  two injections) is built once and shared.
 
 Both refuse a payload that lacks a field the extension requires, with a
 ``metarelay.ValidationError`` that names every such field.
@@ -17,8 +20,7 @@ Both refuse a payload that lacks a field the extension requires, with a
 
 from __future__ import annotations
 
-from collections.abc import Collection
-from datetime import date
+from collections.abc import Callable, Collection
 from typing import Any
 
 import ndx_ophys_devices
@@ -26,9 +28,17 @@ import pynwb
 
 from metarelay.core.errors import ValidationError
 from metarelay.schemas.devices import Device, DeviceModel
-from metarelay.schemas.ndx import NdxModel, is_metarelay_extension, require_ndx_fields
+from metarelay.schemas.ndx import (
+    NdxModel,
+    ndx_kwargs,
+    ndx_name,
+    require_ndx_fields,
+)
 
-__all__ = ["add_device", "to_ndx"]
+__all__ = ["Reuse", "add_device", "to_ndx"]
+
+Reuse = dict[tuple[str, str], tuple[NdxModel, Any]]
+"""Objects ``to_ndx`` built, by NDX type and name, with the payload each was built from."""
 
 
 def add_device(payload: Device, nwbfile: pynwb.NWBFile) -> pynwb.device.Device:
@@ -55,19 +65,49 @@ def add_device(payload: Device, nwbfile: pynwb.NWBFile) -> pynwb.device.Device:
     return device
 
 
-def to_ndx(payload: NdxModel) -> Any:
+def to_ndx(payload: NdxModel, reuse: Reuse | None = None) -> Any:
     """Build the ``ndx-ophys-devices`` object for a model that is not a device.
 
     Linked objects (an injection's ``viral_vector``, say) are built too and
     linked. Use ``add_device`` for devices and device models, which live
     in the file's own device lists.
+
+    ``reuse`` collects every named object built, by NDX type and name. An
+    object already in it is reused instead of built again, as long as its
+    payload is the same; a different payload under the same type and name
+    raises ``ValidationError``. Pass one dictionary to every call that
+    builds objects for the same file.
     """
     if isinstance(payload, Device | DeviceModel):
         raise ValidationError(
             f"Add a {payload.ndx_type} to an NWB file with add_device, not to_ndx."
         )
+    if getattr(payload, "ndx_type", None) is None:
+        raise ValidationError(
+            f"A {ndx_name(payload)} is not an NWB object of its own. Build its table instead."
+        )
+    _ndx_class(payload)  # refuse a type this module doesn't build before checking fields
     require_ndx_fields(payload)
-    return _build(payload, _ndx_kwargs(payload))
+    return _build_shared(payload, {} if reuse is None else reuse)
+
+
+def _build_shared(payload: NdxModel, reuse: Reuse) -> Any:
+    """Build ``payload`` and what it links to, reusing objects already in ``reuse``."""
+    name = getattr(payload, "name", None)
+    key = (payload.ndx_type, name) if name is not None else None
+    if key is not None and key in reuse:
+        earlier, built = reuse[key]
+        if earlier != payload:
+            raise ValidationError(
+                f"Two different {payload.ndx_type} objects are named {name!r}. "
+                "Give each its own name, or make them the same."
+            )
+        return built
+    kwargs = _ndx_kwargs(payload, nested=lambda value: _build_shared(value, reuse))
+    built = _build(payload, kwargs)
+    if key is not None:
+        reuse[key] = (payload, built)
+    return built
 
 
 def _device_model(
@@ -90,27 +130,17 @@ def _device_model(
     return existing, False
 
 
-def _ndx_kwargs(payload: NdxModel, exclude: Collection[str] = ()) -> dict[str, Any]:
-    """The constructor arguments: every NDX field that is set, in the form NWB takes."""
-    kwargs: dict[str, Any] = {}
-    for field, info in type(payload).model_fields.items():
-        value = getattr(payload, field)
-        if field in exclude or value is None or is_metarelay_extension(info):
-            continue
-        kwargs[field] = _ndx_value(value)
-    kwargs.update(payload.ndx_values())
-    return kwargs
+def _ndx_kwargs(
+    payload: NdxModel,
+    exclude: Collection[str] = (),
+    nested: Callable[[NdxModel], Any] | None = None,
+) -> dict[str, Any]:
+    """``ndx_kwargs``, building a nested model with ``nested``, or anew if none is given."""
+    return ndx_kwargs(payload, nested or _build_new, exclude)
 
 
-def _ndx_value(value: Any) -> Any:
-    """A field value in the form NWB takes. Nested models are built, in lists too."""
-    if isinstance(value, NdxModel):
-        return _build(value, _ndx_kwargs(value))
-    if isinstance(value, date):
-        return value.isoformat()  # NDX stores dates as text
-    if isinstance(value, list | tuple):
-        return [_ndx_value(item) for item in value]
-    return value
+def _build_new(payload: NdxModel) -> Any:
+    return _build(payload, _ndx_kwargs(payload))
 
 
 def _build(payload: NdxModel, kwargs: dict[str, Any]) -> Any:
@@ -132,9 +162,15 @@ def _build(payload: NdxModel, kwargs: dict[str, Any]) -> Any:
 
 def _ndx_class(payload: NdxModel) -> type:
     # The Device and DeviceModel bases are NWB core types, in pynwb itself.
-    return getattr(ndx_ophys_devices, payload.ndx_type, None) or getattr(
-        pynwb.device, payload.ndx_type
+    found = getattr(ndx_ophys_devices, payload.ndx_type, None) or getattr(
+        pynwb.device, payload.ndx_type, None
     )
+    if found is None:
+        raise ValidationError(
+            f"to_ndx builds ndx-ophys-devices objects, not a {payload.ndx_type}. "
+            "Use the builder of the schema it belongs to."
+        )
+    return found
 
 
 def _plain(value: Any) -> Any:

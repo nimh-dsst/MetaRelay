@@ -11,11 +11,13 @@ Backends:
 - eLabFTW, via [`elabapi-python`](https://pypi.org/project/elabapi-python/)
 - GitHub, via the Git Data API (one commit per write)
 
-> **Status:** pre-alpha. The API may change before 1.0. Built-in device
-> schemas for [`ndx-ophys-devices`](https://github.com/catalystneuro/ndx-ophys-devices)
-> ship now. Schemas for
-> [`ndx-fiber-photometry`](https://github.com/catalystneuro/ndx-fiber-photometry)
-> and [`ndx-microscopy`](https://github.com/catalystneuro/ndx-microscopy) are
+> **Status:** pre-alpha. The API may change before 1.0. Built-in schemas
+> ship now for devices
+> ([`ndx-ophys-devices`](https://github.com/catalystneuro/ndx-ophys-devices)),
+> fiber photometry
+> ([`ndx-fiber-photometry`](https://github.com/catalystneuro/ndx-fiber-photometry)),
+> and the NWB subject. Schemas for
+> [`ndx-microscopy`](https://github.com/catalystneuro/ndx-microscopy) are
 > planned. Until then, you register your own.
 
 ## Install

@@ -1002,6 +1002,7 @@ all = [
     { name = "elabapi-python" },
     { name = "httpx" },
     { name = "labapi" },
+    { name = "ndx-fiber-photometry" },
     { name = "ndx-ophys-devices" },
     { name = "pynwb" },
     { name = "pytest" },
@@ -1016,6 +1017,7 @@ labarchives = [
     { name = "labapi" },
 ]
 nwb = [
+    { name = "ndx-fiber-photometry" },
     { name = "ndx-ophys-devices" },
     { name = "pynwb" },
 ]
@@ -1047,6 +1049,7 @@ requires-dist = [
     { name = "httpx", marker = "extra == 'github'", specifier = ">=0.28,<1" },
     { name = "labapi", marker = "extra == 'labarchives'", specifier = ">=1.2.0,<2" },
     { name = "metarelay", extras = ["labarchives", "elabftw", "github", "nwb", "testing"], marker = "extra == 'all'" },
+    { name = "ndx-fiber-photometry", marker = "extra == 'nwb'", specifier = ">=0.2.4,<0.3" },
     { name = "ndx-ophys-devices", marker = "extra == 'nwb'", specifier = ">=0.3.1,<0.4" },
     { name = "pydantic", specifier = ">=2.11,<3" },
     { name = "pydantic-settings", specifier = ">=2.14,<3" },
@@ -1089,6 +1092,20 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/11/51/82c2dff56e171db778dc68bf8d7902fcc8ea1687b67f716baf1abb94cd6a/myst_parser-5.2.0.tar.gz", hash = "sha256:749cc02793f2be6b984b0b59b1fe33b6ed61d77644499b85db436d0d20117fa4", size = 92240, upload-time = "2026-11-10T19:52:29.176Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/71/6e/d6b49e7311da9b679ae0494bddb34fb2ffe3c6fe61b4f7cf58c06913a28d/myst_parser-5.2.0-py3-none-any.whl", hash = "sha256:517c91da81e6898c6aaa223c236f384e6f5cc5d14ab7df38b11164862c1b6e1a", size = 103281, upload-time = "2026-11-10T19:52:27.823Z" },
+]
+
+[[package]]
+name = "ndx-fiber-photometry"
+version = "0.2.4"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "hdmf" },
+    { name = "ndx-ophys-devices" },
+    { name = "pynwb" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/0e/4c/9de41e540ee638e5d36ef4b7b116fe9c946b66ec8724549771a333efae24/ndx_fiber_photometry-0.2.4.tar.gz", hash = "sha256:71ec72977f791911c7c2154638ea2f535498a129c065f55a279f28c951615d66", size = 34182, upload-time = "2026-10-14T15:16:26.917Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ac/94/9285c65e1417939444d6aeb9eb0f89a5edafbe22dd33c6f2e6a7b74ea762/ndx_fiber_photometry-0.2.4-py2.py3-none-any.whl", hash = "sha256:609d212453aebc7c14edf9ed714c3bfa2247e3ad723295ae357bfad1fe2621f5", size = 11947, upload-time = "2026-10-14T15:16:25.556Z" },
 ]
 
 [[package]]

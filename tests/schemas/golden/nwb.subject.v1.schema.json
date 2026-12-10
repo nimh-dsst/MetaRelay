@@ -1,0 +1,157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "x-metarelay": {
+    "schema_id": "nwb.subject",
+    "schema_version": 1
+  },
+  "additionalProperties": false,
+  "description": "The subject of a session, as NWB core's ``Subject``.\n\nNWB stores it under the fixed name ``subject``, so it has no ``name``.",
+  "properties": {
+    "subject_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The lab's ID for the subject, such as \"M1\".",
+      "title": "Subject Id"
+    },
+    "species": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Species, as a Latin binomial such as \"Mus musculus\", or an NCBI\nTaxonomy link.",
+      "title": "Species"
+    },
+    "strain": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Strain of the subject, such as \"C57BL/6J\".",
+      "title": "Strain"
+    },
+    "genotype": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Genetic strain. With a transgene, include it, such as \"Sst-IRES-Cre\".",
+      "title": "Genotype"
+    },
+    "sex": {
+      "anyOf": [
+        {
+          "enum": [
+            "M",
+            "F",
+            "U",
+            "O"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Sex: \"M\" (male), \"F\" (female), \"U\" (unknown), or \"O\" (other). NWB\nallows any text; these are the values DANDI accepts.",
+      "title": "Sex"
+    },
+    "age": {
+      "anyOf": [
+        {
+          "pattern": "^P(?:(?:\\d+(?:\\.\\d+)?Y(?:\\d+(?:\\.\\d+)?M)?(?:\\d+(?:\\.\\d+)?W)?(?:\\d+(?:\\.\\d+)?D)?|\\d+(?:\\.\\d+)?M(?:\\d+(?:\\.\\d+)?W)?(?:\\d+(?:\\.\\d+)?D)?|\\d+(?:\\.\\d+)?W(?:\\d+(?:\\.\\d+)?D)?|\\d+(?:\\.\\d+)?D)(?:T(?:\\d+(?:\\.\\d+)?H(?:\\d+(?:\\.\\d+)?M)?(?:\\d+(?:\\.\\d+)?S)?|\\d+(?:\\.\\d+)?M(?:\\d+(?:\\.\\d+)?S)?|\\d+(?:\\.\\d+)?S))?|T(?:\\d+(?:\\.\\d+)?H(?:\\d+(?:\\.\\d+)?M)?(?:\\d+(?:\\.\\d+)?S)?|\\d+(?:\\.\\d+)?M(?:\\d+(?:\\.\\d+)?S)?|\\d+(?:\\.\\d+)?S))(?:/(?:P(?:(?:\\d+(?:\\.\\d+)?Y(?:\\d+(?:\\.\\d+)?M)?(?:\\d+(?:\\.\\d+)?W)?(?:\\d+(?:\\.\\d+)?D)?|\\d+(?:\\.\\d+)?M(?:\\d+(?:\\.\\d+)?W)?(?:\\d+(?:\\.\\d+)?D)?|\\d+(?:\\.\\d+)?W(?:\\d+(?:\\.\\d+)?D)?|\\d+(?:\\.\\d+)?D)(?:T(?:\\d+(?:\\.\\d+)?H(?:\\d+(?:\\.\\d+)?M)?(?:\\d+(?:\\.\\d+)?S)?|\\d+(?:\\.\\d+)?M(?:\\d+(?:\\.\\d+)?S)?|\\d+(?:\\.\\d+)?S))?|T(?:\\d+(?:\\.\\d+)?H(?:\\d+(?:\\.\\d+)?M)?(?:\\d+(?:\\.\\d+)?S)?|\\d+(?:\\.\\d+)?M(?:\\d+(?:\\.\\d+)?S)?|\\d+(?:\\.\\d+)?S)))?)?$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Age at the session, as an ISO 8601 duration such as \"P90D\", or a\nrange such as \"P90D/P100D\".",
+      "title": "Age"
+    },
+    "age__reference": {
+      "anyOf": [
+        {
+          "enum": [
+            "birth",
+            "gestational"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "What ``age`` counts from. NWB assumes \"birth\" when it is left out.",
+      "title": "Age  Reference"
+    },
+    "date_of_birth": {
+      "anyOf": [
+        {
+          "format": "date",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Date of birth. NWB stores a date and time, so the builder writes\nmidnight in the session's time zone.",
+      "title": "Date Of Birth"
+    },
+    "weight": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Weight at the session, in kilograms. NWB stores it as text, \"<weight> kg\".",
+      "title": "Weight"
+    },
+    "description": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Free-text description of the subject, such as where it came from.",
+      "title": "Description"
+    }
+  },
+  "title": "Subject",
+  "type": "object",
+  "x-ndx-type": "Subject"
+}

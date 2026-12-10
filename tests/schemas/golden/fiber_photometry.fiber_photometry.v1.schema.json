@@ -1,0 +1,713 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "x-metarelay": {
+    "schema_id": "fiber_photometry.fiber_photometry",
+    "schema_version": 1
+  },
+  "$defs": {
+    "FiberPhotometryTable": {
+      "additionalProperties": false,
+      "description": "The ``FiberPhotometryTable``: one row per fiber and light path.",
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The table's name in the NWB file, usually \"fiber_photometry_table\".",
+          "title": "Name",
+          "x-ndx-required": true
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the table describes, such as \"Fiber photometry setup for session 3\".",
+          "title": "Description",
+          "x-ndx-required": true
+        },
+        "rows": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/FiberPhotometryTableRow"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The rows, in order. A row's index is its row number in NWB. NWB needs\nat least one.",
+          "title": "Rows",
+          "x-ndx-required": true
+        }
+      },
+      "title": "FiberPhotometryTable",
+      "type": "object",
+      "x-ndx-type": "FiberPhotometryTable"
+    },
+    "FiberPhotometryTableRow": {
+      "additionalProperties": false,
+      "description": "One row of the ``FiberPhotometryTable``: one fiber and one light path.\n\nThe fields are the table's columns. A row names each device by its name\nin the NWB file; the builder finds it in ``NWBFile.devices``, so add the\ndevice records first. NWB needs every row to set the same optional\ncolumns: set a filter, a dichroic mirror, ``coordinates``, or ``notes``\nin all rows or in none.",
+      "properties": {
+        "location": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Where the fiber is, such as \"VTA\".",
+          "title": "Location",
+          "x-ndx-required": true
+        },
+        "coordinates": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Coordinates of the fiber within a multi-fiber array, in millimeters.\nLeave it out for a single fiber.",
+          "title": "Coordinates"
+        },
+        "excitation_wavelength_in_nm": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Wavelength of the excitation light, in nanometers, such as 470.",
+          "title": "Excitation Wavelength In Nm",
+          "x-ndx-required": true
+        },
+        "emission_wavelength_in_nm": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Wavelength of the emitted light, in nanometers, such as 520.",
+          "title": "Emission Wavelength In Nm",
+          "x-ndx-required": true
+        },
+        "indicator": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the indicator, one of the record's ``fiber_photometry_indicators``.",
+          "title": "Indicator",
+          "x-ndx-required": true
+        },
+        "optical_fiber": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the optical fiber (an ``OpticalFiber`` device).",
+          "title": "Optical Fiber",
+          "x-ndx-required": true
+        },
+        "excitation_source": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the excitation source (an ``ExcitationSource`` device, or a pulsed one).",
+          "title": "Excitation Source",
+          "x-ndx-required": true
+        },
+        "photodetector": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the photodetector (a ``Photodetector`` device).",
+          "title": "Photodetector",
+          "x-ndx-required": true
+        },
+        "dichroic_mirror": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the dichroic mirror (a ``DichroicMirror`` device).",
+          "title": "Dichroic Mirror"
+        },
+        "excitation_filter": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the excitation filter (an ``OpticalFilter`` device, band or edge).",
+          "title": "Excitation Filter"
+        },
+        "emission_filter": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the emission filter (an ``OpticalFilter`` device, band or edge).",
+          "title": "Emission Filter"
+        },
+        "notes": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Free-text notes about this fiber and path.",
+          "title": "Notes"
+        }
+      },
+      "title": "FiberPhotometryTableRow",
+      "type": "object",
+      "x-ndx-row-of": "FiberPhotometryTable"
+    },
+    "Indicator": {
+      "additionalProperties": false,
+      "description": "An indicator, such as GCaMP, and the injection that delivered it.",
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The indicator's name in the NWB file.",
+          "title": "Name",
+          "x-ndx-required": true
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The indicator's standard notation, such as \"GCaMP6f\".",
+          "title": "Label",
+          "x-ndx-required": true
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Free-text description of the indicator.",
+          "title": "Description"
+        },
+        "manufacturer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Manufacturer of the indicator.",
+          "title": "Manufacturer"
+        },
+        "viral_vector_injection": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ViralVectorInjection"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The injection that delivered the indicator, if any."
+        }
+      },
+      "title": "Indicator",
+      "type": "object",
+      "x-ndx-type": "Indicator"
+    },
+    "ViralVector": {
+      "additionalProperties": false,
+      "description": "A viral vector that delivers an indicator or effector.\n\nA titer that is not known is recorded as a null ``titer_in_vg_per_ml``\nwith a ``titer_unknown_reason``. NDX requires a titer, so NWB gets NaN,\nand the reason is added to the description.",
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The vector's name in the NWB file.",
+          "title": "Name",
+          "x-ndx-required": true
+        },
+        "construct_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the construct, such as \"AAV-EF1a-DIO-hChR2(H134R)-EYFP\".",
+          "title": "Construct Name",
+          "x-ndx-required": true
+        },
+        "manufacturer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Manufacturer of the vector.",
+          "title": "Manufacturer",
+          "x-ndx-required": true
+        },
+        "titer_in_vg_per_ml": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Titer, in viral genomes per milliliter, such as 1e12. Leave it null\nand give ``titer_unknown_reason`` when the titer is not known.",
+          "title": "Titer In Vg Per Ml",
+          "x-ndx-required": true
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Free-text description of the vector.",
+          "title": "Description"
+        },
+        "titer_unknown_reason": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Why the titer is not known. A MetaRelay field, not in NDX: give it only\nwith a null titer. NWB gets a NaN titer and this reason in the description.",
+          "title": "Titer Unknown Reason",
+          "x-metarelay-extension": true
+        }
+      },
+      "title": "ViralVector",
+      "type": "object",
+      "x-ndx-type": "ViralVector"
+    },
+    "ViralVectorInjection": {
+      "additionalProperties": false,
+      "description": "One injection of a viral vector, into one hemisphere.",
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The injection's name in the NWB file.",
+          "title": "Name",
+          "x-ndx-required": true
+        },
+        "location": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the targeted location.",
+          "title": "Location",
+          "x-ndx-required": true
+        },
+        "hemisphere": {
+          "anyOf": [
+            {
+              "enum": [
+                "left",
+                "right"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Hemisphere of the target. Describe a bilateral injection as two injections.",
+          "title": "Hemisphere",
+          "x-ndx-required": true
+        },
+        "reference": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Reference point of the coordinates, such as \"Bregma at the cortical surface\".",
+          "title": "Reference",
+          "x-ndx-required": true
+        },
+        "ap_in_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Anteroposterior coordinate, in millimeters. + is anterior.",
+          "title": "Ap In Mm",
+          "x-ndx-required": true
+        },
+        "ml_in_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Mediolateral coordinate, in millimeters. + is right.",
+          "title": "Ml In Mm",
+          "x-ndx-required": true
+        },
+        "dv_in_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Dorsoventral coordinate, in millimeters. + is dorsal.",
+          "title": "Dv In Mm",
+          "x-ndx-required": true
+        },
+        "volume_in_uL": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Injected volume, in microliters, such as 0.45.",
+          "title": "Volume In Ul",
+          "x-ndx-required": true
+        },
+        "viral_vector": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ViralVector"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The vector injected.",
+          "x-ndx-required": true
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Free-text description of the injection.",
+          "title": "Description"
+        },
+        "pitch_in_deg": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Pitch of the injection, in degrees (+ turns the nose up).",
+          "title": "Pitch In Deg"
+        },
+        "yaw_in_deg": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Yaw of the injection, in degrees (+ turns the nose right).",
+          "title": "Yaw In Deg"
+        },
+        "roll_in_deg": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Roll of the injection, in degrees (+ turns the right side down).",
+          "title": "Roll In Deg"
+        },
+        "stereotactic_rotation_in_deg": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Stereotactic rotation, in degrees.",
+          "title": "Stereotactic Rotation In Deg"
+        },
+        "stereotactic_tilt_in_deg": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Stereotactic tilt, in degrees.",
+          "title": "Stereotactic Tilt In Deg"
+        },
+        "injection_date": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Date of the injection. NWB stores it as ISO 8601 text.",
+          "title": "Injection Date"
+        }
+      },
+      "title": "ViralVectorInjection",
+      "type": "object",
+      "x-ndx-type": "ViralVectorInjection"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Everything ``ndx-fiber-photometry`` keeps about a recording's setup.\n\n``fiber_photometry_indicators`` holds the indicators themselves, where\nNWB wraps them in a ``FiberPhotometryIndicators`` container. NWB's\n``fiber_photometry_viruses`` and ``fiber_photometry_virus_injections``\nare not fields: the builder fills them with the injections and vectors\nthe indicators link to, each built once however many indicators share\nit.",
+  "properties": {
+    "name": {
+      "anyOf": [
+        {
+          "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The container's name in ``NWBFile.lab_meta_data``, usually \"fiber_photometry\".",
+      "title": "Name",
+      "x-ndx-required": true
+    },
+    "fiber_photometry_table": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FiberPhotometryTable"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The table of fibers and light paths.",
+      "x-ndx-required": true
+    },
+    "fiber_photometry_indicators": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/Indicator"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The indicators, each with the injection that delivered it, if any.\nNWB needs at least one.",
+      "title": "Fiber Photometry Indicators",
+      "x-ndx-required": true
+    }
+  },
+  "title": "FiberPhotometry",
+  "type": "object",
+  "x-ndx-type": "FiberPhotometry"
+}

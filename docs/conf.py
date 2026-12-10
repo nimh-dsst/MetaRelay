@@ -53,6 +53,9 @@ autodoc_member_order = "bysource"
 # Type hints would link to pydantic and the standard library, which the site
 # doesn't cross-reference (no intersphinx: the build stays offline).
 autodoc_typehints = "none"
+# The NWB builders import pynwb and the NDX extensions, which are in the
+# `nwb` extra, not the docs group. Mock them so the docs build without it.
+autodoc_mock_imports = ["pynwb", "hdmf", "ndx_ophys_devices", "ndx_fiber_photometry"]
 autodoc_pydantic_model_show_json = False
 autodoc_pydantic_model_show_config_summary = False
 autodoc_pydantic_model_show_validator_summary = False
