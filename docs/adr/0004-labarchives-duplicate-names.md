@@ -59,6 +59,16 @@ DSST asked MetaRelay to "throw a warning and append the nbid".
    `Cohort (id typo)` next to the `Cohort` that was meant. When nothing
    there is named `<name>`, the name is new and is created as written.
 
+8. **Names a path can't hold are listed in the ID form** (added
+   2026-12-10, nimh-dsst/chronoxiv#68). A name with `/`, like a dated folder
+   `11/12/2026`, or with spaces at either end used to be left out of
+   listings, so an application couldn't offer it at all. It is now listed as
+   `<name> (id <ID>)` with the name percent-encoded where a path can't hold
+   it (`11%2F12%2F2026 (id <ID>)`), and found by that name. In the ID form
+   `%` in the name is always encoded, so the name decodes back exactly; this
+   changes how a duplicated name containing `%` is listed, before 0.2.0 is
+   released.
+
 ## Consequences
 
 - Paths that worked before still find the same thing, with these
