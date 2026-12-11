@@ -66,6 +66,7 @@ def decide_write(
     remote_checksum: str | None,
     prior_receipt: Receipt | None,
     remote_preview_checksum: str | None = None,
+    written_preview_checksum: str | None = None,
     preview_diff: Callable[[], PreviewDiff | None] | None = None,
     entry_edited: bool = False,
     record_id: str | None = None,
@@ -119,11 +120,21 @@ def decide_write(
     if mode is WriteMode.CREATE:
         raise ConflictError("A record with this ID already exists at the destination.")
 
+    # Edited by hand since MetaRelay last wrote it, whoever wrote it last.
+    hand_edited = entry_edited or (
+        written_preview_checksum is not None
+        and remote_preview_checksum is not None
+        and remote_preview_checksum != written_preview_checksum
+    )
     if prior_receipt is None:
         if remote_checksum != local_checksum:
-            raise ConflictError("A different record already uses this ID at the destination.")
+            raise _changed(
+                "A different record already uses this ID at the destination.", hand_edited
+            )
     elif remote_checksum not in {prior_receipt.checksum, local_checksum}:
-        raise ConflictError("The record changed at the destination since it was last synced.")
+        raise _changed(
+            "The record changed at the destination since it was last synced.", hand_edited
+        )
 
     if prior_receipt is not None:
         # Not for identical content with no receipt (different content was
@@ -145,6 +156,20 @@ def decide_write(
         )
 
     return WriteAction.SKIP if remote_checksum == local_checksum else WriteAction.WRITE
+
+
+def _changed(what: str, hand_edited: bool) -> ConflictError:
+    """The conflict for a record that changed at the destination.
+
+    If its preview was also edited by hand, say so: the stored record doesn't
+    hold that edit, so loading it would drop the edit.
+    """
+    if hand_edited:
+        what += (
+            " Its preview was also edited by hand, and the stored record doesn't hold "
+            "that edit: look at the preview before using the stored record."
+        )
+    return ConflictError(what, preview_edited=hand_edited)
 
 
 def _refuse_entry_edit(
@@ -182,6 +207,7 @@ def _edited(
         + "To keep the edit, pass error.preview_diff to accept_edits(), or copy it into "
         f"the record first. Then write again with mode='force'{force}",
         preview_diff=diff,
+        preview_edited=True,
     )
 
 

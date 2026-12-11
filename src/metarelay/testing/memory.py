@@ -98,6 +98,7 @@ class MemorySession:
             remote_checksum=record_checksum(remote.record) if remote else None,
             prior_receipt=prior_receipt,
             remote_preview_checksum=preview_checksum(remote.preview) if remote else None,
+            written_preview_checksum=remote.written_preview if remote else None,
             preview_diff=lambda: preview_diff(
                 remote.record if remote else None,
                 remote.preview if remote else None,

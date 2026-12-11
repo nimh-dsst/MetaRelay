@@ -297,6 +297,7 @@ class LocalSession:
             remote_checksum = None
             if remote_bytes is not None:
                 remote_checksum = self._checksum_on_disk(remote_bytes)
+            written_preview = self._written_preview(folder, record_id)
             action = decide_write(  # also rejects an unknown mode
                 mode=mode,
                 local_checksum=record_checksum(record),
@@ -307,10 +308,11 @@ class LocalSession:
                     if remote_preview is not None
                     else None
                 ),
+                written_preview_checksum=written_preview,
                 preview_diff=lambda: stored_preview_diff(
                     remote_bytes,
                     remote_preview.decode(errors="replace") if remote_preview is not None else None,
-                    self._written_preview(folder, record_id),
+                    written_preview,
                     format="markdown",
                 ),
             )

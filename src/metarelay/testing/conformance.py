@@ -351,6 +351,28 @@ class BackendConformance:
             session.write_record(container, make_record(label="mine"), prior_receipt=receipt)
         assert session.read_record(container, "rec-1").record.payload["label"] == "theirs"
 
+    def test_a_changed_record_says_whether_its_preview_was_edited(
+        self, session: Session, container: LogicalPath, make_record
+    ) -> None:
+        receipt = session.write_record(container, make_record(label="v1"))
+        if receipt.preview_checksum is None:
+            pytest.skip("This backend does not track previews.")
+        # Another writer changes the record: its preview is MetaRelay's own.
+        session.write_record(container, make_record(label="theirs"), mode=WriteMode.FORCE)
+        with pytest.raises(ConflictError) as raised:
+            session.write_record(container, make_record(label="mine"), prior_receipt=receipt)
+        assert not raised.value.preview_edited
+        # Then someone edits that preview by hand. The stored record doesn't
+        # hold the edit, so the conflict must say the preview was edited.
+        try:
+            self.replace_in_preview(session, container, "rec-1", "theirs", "hand-label")
+        except NotImplementedError:
+            pytest.skip("This backend cannot simulate a preview edit.")
+        with pytest.raises(ConflictError) as raised:
+            session.write_record(container, make_record(label="mine"), prior_receipt=receipt)
+        assert raised.value.preview_edited
+        assert session.read_record(container, "rec-1").record.payload["label"] == "theirs"
+
     def test_create_writes_a_new_record(
         self, session: Session, container: LogicalPath, make_record
     ) -> None:

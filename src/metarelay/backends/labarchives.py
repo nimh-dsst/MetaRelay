@@ -556,7 +556,7 @@ class LabArchivesSession:
             known_preview = (
                 prior_receipt.backend_ids.get("preview_entry_id") if prior_receipt else None
             )
-            attachment_entry, preview_entry, _ = (
+            attachment_entry, preview_entry, written = (
                 self._find(page, record.record_id, known_preview) if page else (None, None, None)
             )
             remote_checksum = remote_bytes = None
@@ -571,6 +571,7 @@ class LabArchivesSession:
                 remote_preview_checksum=(
                     preview_checksum(preview_entry.content) if preview_entry else None
                 ),
+                written_preview_checksum=written,
                 # LabArchives cleans up stored HTML, so this is best effort.
                 preview_diff=lambda: preview_diff(
                     remote_bytes,

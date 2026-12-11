@@ -83,12 +83,26 @@ class ConflictError(MetaRelayError):
 
     When the conflict is a direct edit to the readable preview (D7),
     ``preview_diff`` lists what changed, so the caller can show it and let a
-    person copy the edit into the record. It is ``None`` for other conflicts.
+    person copy the edit into the record. It is ``None`` for other conflicts,
+    and when MetaRelay couldn't work out what changed.
+
+    ``preview_edited`` is ``True`` when someone edited the preview by hand
+    since MetaRelay last wrote it, even when the conflict is about the record
+    itself (its JSON changed too) or ``preview_diff`` is ``None``. Loading the
+    stored record then drops that edit, since the record doesn't hold it.
+    It is ``False`` when the preview wasn't edited, or the backend can't tell.
     """
 
-    def __init__(self, message: str, *, preview_diff: PreviewDiff | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        preview_diff: PreviewDiff | None = None,
+        preview_edited: bool = False,
+    ) -> None:
         super().__init__(message)
         self.preview_diff = preview_diff
+        self.preview_edited = preview_edited or preview_diff is not None
 
 
 class ErrorDetail(TypedDict):
