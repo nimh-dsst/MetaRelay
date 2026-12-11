@@ -139,6 +139,73 @@ def test_the_same_fields_in_another_module_are_still_refused(tmp_path) -> None:
         registry.register("app.thing", 1, elsewhere.Payload)
 
 
+VERSIONED = """
+import pydantic
+
+
+class V1(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(extra="forbid")
+
+    diameter: float
+
+
+class V2(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(extra="forbid")
+
+    diameter_um: float
+
+
+def v1_to_v2(payload):
+    return {"diameter_um": payload["diameter"]}
+
+
+MODELS = {1: V1, 2: V2}
+MIGRATIONS = {1: v1_to_v2}
+"""
+
+
+def test_a_reimported_module_with_a_migration_registers_again(tmp_path) -> None:
+    registry = SchemaRegistry()
+    first = _import(tmp_path, VERSIONED)
+    registry.register_versions("app.fiber", first.MODELS, first.MIGRATIONS)
+    edited = VERSIONED.replace('payload["diameter"]}', 'payload["diameter"] * 2}')
+    again = _import(tmp_path, edited)
+    registry.register_versions("app.fiber", again.MODELS, again.MIGRATIONS)
+    # The edited migration is the one that runs.
+    assert registry.upgrade_payload("app.fiber", 1, {"diameter": 1}) == {"diameter_um": 2}
+
+
+def test_a_migration_with_the_same_name_in_another_module_is_still_refused(tmp_path) -> None:
+    registry = SchemaRegistry()
+    first = _import(tmp_path, VERSIONED)
+    registry.register_versions("app.fiber", first.MODELS, first.MIGRATIONS)
+    elsewhere = _import(tmp_path, VERSIONED, name="another_app.models")
+    with pytest.raises(ConfigurationError, match="different migration"):
+        registry.register_migration("app.fiber", 1, elsewhere.v1_to_v2)
+
+
+@pytest.mark.parametrize(
+    "make",
+    [lambda: lambda payload: payload, lambda: _nested_migration()],
+    ids=["lambda", "nested"],
+)
+def test_a_migration_whose_name_is_not_unique_is_still_refused(make) -> None:
+    # Two lambdas, or two functions defined inside another, share a name.
+    registry = SchemaRegistry()
+    registry.register("app.fiber", 1, V1)
+    registry.register("app.fiber", 2, V2)
+    registry.register_migration("app.fiber", 1, make())
+    with pytest.raises(ConfigurationError, match="different migration"):
+        registry.register_migration("app.fiber", 1, make())
+
+
+def _nested_migration() -> Callable[[dict[str, Any]], dict[str, Any]]:
+    def migrate(payload: dict[str, Any]) -> dict[str, Any]:
+        return payload
+
+    return migrate
+
+
 OPAQUE = """
 import pydantic
 
