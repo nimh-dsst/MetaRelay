@@ -65,8 +65,12 @@ class SchemaRegistry:
     def register(self, schema_id: str, version: int, model: type[pydantic.BaseModel]) -> SchemaSpec:
         """Register ``model`` as the payload model for ``schema_id`` at ``version``.
 
-        Registering the same model twice is a no-op. Registering a different
-        model under an existing ID and version raises ``ConfigurationError``.
+        Registering the same model twice is a no-op. Registering it again
+        after its module was re-imported (Streamlit and notebooks do that)
+        replaces the spec with the new class, when it has the same module,
+        name, and JSON Schema, so the app's current classes and validators
+        are the ones used. Registering a different model under an existing ID
+        and version raises ``ConfigurationError``.
 
         The model, and every model nested in it, must:
 
@@ -87,10 +91,17 @@ class SchemaRegistry:
         if existing is not None:
             if existing.model is model:
                 return existing
-            raise ConfigurationError(
-                f"Schema {schema_id} v{version} is already registered with "
-                f"{existing.model.__qualname__}."
-            )
+            if not _same_name(existing.model, model):
+                raise ConfigurationError(
+                    f"Schema {schema_id} v{version} is already registered with "
+                    f"{existing.model.__qualname__}."
+                )
+            if not _same_json_schema(existing.model, model):
+                raise ConfigurationError(
+                    f"Schema {schema_id} v{version} is already registered, and "
+                    f"{model.__qualname__} changed since it was registered. Restart to "
+                    "use the changed model, or register it as a new version."
+                )
         spec = SchemaSpec(schema_id, version, model)
         self._specs[key] = spec
         return spec
@@ -140,8 +151,11 @@ class SchemaRegistry:
         """Register ``migrate`` to turn ``from_version`` payloads into ``from_version + 1``.
 
         Both versions must be registered first. Registering the same function
-        twice is a no-op; a different one for the same step raises
-        ``ConfigurationError``.
+        twice is a no-op. Registering it again after its module was
+        re-imported replaces it with the new function, when it has the same
+        module and name. A different one for the same step raises
+        ``ConfigurationError``; so does a lambda or a function defined inside
+        another, since its name doesn't tell two of them apart.
         """
         to_version = from_version + 1
         for version in (from_version, to_version):
@@ -152,7 +166,11 @@ class SchemaRegistry:
                 )
         key = (schema_id, from_version)
         existing = self._migrations.get(key)
-        if existing is not None and existing is not migrate:
+        if (
+            existing is not None
+            and existing is not migrate
+            and not _same_function(existing, migrate)
+        ):
             raise ConfigurationError(
                 f"A different migration from {schema_id} v{from_version} to v{to_version} "
                 "is already registered."
@@ -310,6 +328,37 @@ def check_schema_id(schema_id: str) -> None:
             f"Schema ID {schema_id!r} must be lowercase dotted names, "
             "for example 'fiber_photometry.implant'."
         )
+
+
+def _same_name(first: type[pydantic.BaseModel], second: type[pydantic.BaseModel]) -> bool:
+    """Whether the two classes have the same module and name, as a re-import makes."""
+    return (first.__module__, first.__qualname__) == (second.__module__, second.__qualname__)
+
+
+def _same_function(first: Migration, second: Migration) -> bool:
+    """Whether the two functions have the same module and name, as a re-import makes.
+
+    A lambda or a function defined inside another has a name that doesn't
+    tell two of them apart, so it never counts as the same.
+    """
+    names = [
+        (getattr(each, "__module__", None), getattr(each, "__qualname__", None))
+        for each in (first, second)
+    ]
+    qualname = names[0][1]
+    return names[0] == names[1] and isinstance(qualname, str) and "<" not in qualname
+
+
+def _same_json_schema(first: type[pydantic.BaseModel], second: type[pydantic.BaseModel]) -> bool:
+    """Whether the two models have the same JSON Schema.
+
+    A model whose JSON Schema can't be made counts as different, whatever
+    the reason, so ``register`` raises its own error.
+    """
+    try:
+        return first.model_json_schema() == second.model_json_schema()
+    except Exception:  # any failure means we can't tell, so refuse
+        return False
 
 
 def _check_schema_model(model: type[pydantic.BaseModel]) -> None:
