@@ -172,10 +172,16 @@ def test_records_written_before_preview_files_compare_the_current_preview(
 
 
 def test_damaged_preview_file_is_a_clear_error(session: LocalSession, make_record) -> None:
-    session.write_record(STUDY, make_record())
+    receipt = session.write_record(STUDY, make_record())
     (folder(session) / ".metarelay" / "previews" / "fiber-1").write_text("[1, 2]")
     with pytest.raises(ValidationError, match="fiber-1 is damaged"):
         session.read_record(STUDY, "fiber-1")
+    # Writes stop too, even forced ones, as on GitHub.
+    for mode, prior in ((WriteMode.UPSERT, receipt), (WriteMode.FORCE, None)):
+        with pytest.raises(ValidationError, match="fiber-1 is damaged"):
+            session.write_record(
+                STUDY, make_record(diameter_um=200), mode=mode, prior_receipt=prior
+            )
 
 
 def test_restored_preview_is_the_one_compared(session: LocalSession, make_record) -> None:
