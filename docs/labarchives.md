@@ -74,13 +74,16 @@ notebooks = [container.name for container in session.list_containers(ROOT)]
 if notebook not in notebooks:
     raise NotFoundError(f"No notebook named {notebook!r}. Yours: {', '.join(notebooks)}.")
 
-# Folders and pages inside it. holds_records is True for a page.
+# One operation reads each folder on the way to `where` once for both
+# calls below, instead of once per call.
 where = LogicalPath((notebook, *inside.parts))
-containers = session.list_containers(where)
+with session.operation():
+    # Folders and pages inside it. holds_records is True for a page.
+    containers = session.list_containers(where)
 
-# Records are found by caption, on the page itself or on the
-# "MetaRelay records" page of a folder.
-records = {stored.record.record_id: stored for stored in session.list_records(where)}
+    # Records are found by caption, on the page itself or on the
+    # "MetaRelay records" page of a folder.
+    records = {stored.record.record_id: stored for stored in session.list_records(where)}
 ```
 
 ## Where things go
@@ -204,6 +207,38 @@ The error's `preview_diff` lists the values that changed in the table entry
 stores, so MetaRelay reads only the text of headings and table cells. That
 is best effort: if LabArchives changes the markup more than that, the list
 may be empty or marked incomplete.
+
+## Many calls in a row
+
+Each call finds its path by reading the notebook and every folder on the way
+down, one request per level, so it sees what others changed a moment ago.
+When a task makes several calls under the same folders, such as opening an
+experiment or syncing its records, group them in `session.operation()`:
+
+```text
+with session.operation():
+    containers = session.list_containers(where)
+    records = session.list_records(where)
+```
+
+Inside the block, each notebook and folder is read once, by the first call
+that reaches it, and later calls reuse it. The
+[example above](#opening-a-notebook) does this. Folders and pages the session
+creates in the block are seen at once, and duplicate names raise the same
+errors. Entries on a page are still read by every call, so conflict checks
+are unchanged. When a folder or page isn't in what was read, MetaRelay reads
+that level again before creating it or reporting it missing, so a folder or
+records page someone else just made is found, not made twice.
+
+What the block can miss is a folder or page that someone else renames or
+moves during it. A write still goes to a moved folder, wherever it now is,
+even LabArchives' "API Deleted Items" folder, and reports success. So keep a
+block to one task, and don't hold one open while waiting on a person. The
+block covers every call on the session, so use a session from one thread at
+a time. Outside a block, every call reads fresh.
+
+Every backend accepts `operation()`, so code that works with any backend can
+use it too ([Concepts](concepts.md#many-calls-in-one-task)).
 
 ## Developing without a LabArchives account
 

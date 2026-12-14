@@ -35,7 +35,12 @@ from metarelay import (
 )
 from metarelay.core.auth import AuthFlow
 from metarelay.testing import BackendConformance
-from metarelay.testing.labarchives_fake import NOT_OWNER, FakeLabArchives, serve_fake
+from metarelay.testing.labarchives_fake import (
+    NOT_OWNER,
+    FakeLabArchives,
+    FakeLabArchivesError,
+    serve_fake,
+)
 
 pytest.importorskip("labapi")
 
@@ -843,6 +848,131 @@ def test_reads_are_never_stale(base_url: str, make_record) -> None:
     assert theirs.read_record(STUDY, "fiber-1").record.payload["diameter_um"] == 200.0
     theirs.ensure_container(STUDY / "New")
     assert {c.name for c in mine.list_containers(STUDY)} == {"New"}
+
+
+def tree_reads(fake: FakeLabArchives) -> int:
+    return fake.calls.count(("tree_tools", "get_tree_level"))
+
+
+def test_an_operation_reads_each_folder_level_once(
+    session: LabArchivesSession, fake: FakeLabArchives, make_record
+) -> None:
+    for record_id in "abc":
+        session.write_record(STUDY, make_record(record_id))
+
+    def read_all() -> int:
+        before = tree_reads(fake)
+        for record_id in "abc":
+            session.read_record(STUDY, record_id)
+        return tree_reads(fake) - before
+
+    # The notebook and Study, read again by every call outside an operation.
+    assert read_all() == 6
+    with session.operation():
+        assert read_all() == 2
+        with session.operation():  # nested: still the same operation
+            assert read_all() == 0
+    assert read_all() == 6
+    with pytest.raises(NotFoundError), session.operation():
+        session.read_record(STUDY, "missing")
+    assert read_all() == 6  # an error ends the operation too
+    with session.operation():  # a new operation reads fresh once
+        assert read_all() == 2
+
+
+@pytest.mark.parametrize("on_a_page", [False, True])
+def test_an_operation_still_reads_entries_fresh(
+    session: LabArchivesSession,
+    fake: FakeLabArchives,
+    base_url: str,
+    make_record,
+    on_a_page: bool,
+) -> None:
+    # A folder keeps records and files on pages of its own; a page holds them itself.
+    where = STUDY / "Run" if on_a_page else STUDY
+    session.ensure_container(where, holds_records=on_a_page)
+    theirs = login(base_url)
+    session.write_record(where, make_record())
+    session.write_file(where, "notes.txt", b"mine")
+    with session.operation():
+        receipt = session.read_record(where, "fiber-1").receipt
+        session.write_file(where, "notes.txt", b"mine again")
+        theirs.write_record(where, make_record("b"))
+        assert [r.record.record_id for r in session.list_records(where)] == ["b", "fiber-1"]
+        theirs.write_file(where, "trace.csv", b"theirs")
+        file_receipt = session.write_file(where, "trace.csv", b"mine")
+        fake.edit_entry(receipt.backend_ids["preview_entry_id"], "<p>edited by hand</p>")
+        with pytest.raises(ConflictError):
+            session.write_record(where, make_record(diameter_um=1.0), prior_receipt=receipt)
+    # Their file was replaced, not written a second time beside it.
+    page = fake._entries[file_receipt.native_id].page_id
+    captions = [entry["data"] for entry in fake.entries_on(page)]
+    assert captions.count("MetaRelay file | trace.csv") == 1
+
+
+def test_an_operation_does_not_miss_a_records_page_made_during_it(
+    session: LabArchivesSession, base_url: str, make_record
+) -> None:
+    empty = STUDY / "Empty"
+    session.ensure_container(empty)
+    theirs = login(base_url)
+    with session.operation():
+        assert session.list_records(empty) == []
+        theirs.write_record(empty, make_record(diameter_um=200.0))
+        # Their record is found and conflicts, instead of being written beside.
+        with pytest.raises(ConflictError):
+            session.write_record(empty, make_record())
+    assert theirs.read_record(empty, "fiber-1").record.payload["diameter_um"] == 200.0
+
+
+def test_an_operation_does_not_repeat_a_create_whose_reply_was_lost(
+    session: LabArchivesSession, fake: FakeLabArchives, monkeypatch
+) -> None:
+    insert = fake._insert_node
+
+    def lost_reply(user, query):
+        insert(user, query)
+        raise FakeLabArchivesError(0, "Gateway timeout", HTTPStatus.GATEWAY_TIMEOUT)
+
+    with session.operation():
+        session.list_containers(STUDY)
+        monkeypatch.setattr(fake, "_insert_node", lost_reply)
+        with pytest.raises(BackendUnavailableError):
+            session.ensure_container(STUDY / "Cohort")
+        monkeypatch.setattr(fake, "_insert_node", insert)
+        session.ensure_container(STUDY / "Cohort")
+    assert [n.name for n in fake._nodes.values()].count("Cohort") == 1
+
+
+def test_an_operation_sees_what_it_creates(
+    session: LabArchivesSession, fake: FakeLabArchives, make_record
+) -> None:
+    run = STUDY / "Run"
+    with session.operation():
+        session.ensure_container(run, holds_records=True)
+        assert [c.name for c in session.list_containers(STUDY)] == ["Run"]
+        session.write_record(run, make_record())
+        assert session.read_record(run, "fiber-1").record.record_id == "fiber-1"
+        with pytest.raises(ValidationError, match="is a page"):
+            session.ensure_container(run / "Inside")
+        session.ensure_container(STUDY / "Cohort")
+        session.write_record(STUDY / "Cohort", make_record("b"))
+        assert [r.record.record_id for r in session.list_records(STUDY / "Cohort")] == ["b"]
+    nodes = [n.name for n in fake._nodes.values()]
+    assert nodes.count("Run") == nodes.count("Cohort") == nodes.count(RECORDS_PAGE) == 1
+
+
+def test_an_operation_still_refuses_a_shared_name(
+    session: LabArchivesSession, fake: FakeLabArchives, make_record
+) -> None:
+    study = session.ensure_container(STUDY).native_id
+    for _ in "ab":
+        fake.add_node(notebook_id(fake), study, "M1", is_page=True)
+    with session.operation():
+        with pytest.warns(DuplicateNameWarning):
+            session.list_containers(STUDY)
+        with pytest.raises(ConflictError, match="has 2 pages named 'M1'"):
+            session.write_record(STUDY / "M1", make_record())
 
 
 def test_damaged_record_conflicts_and_force_repairs_it(

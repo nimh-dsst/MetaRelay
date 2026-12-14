@@ -77,6 +77,8 @@ Limits
     - ``labapi`` cannot delete entries, so nothing here deletes anything.
     - Notebooks are listed as they were at login. A notebook created
       elsewhere appears after the next login.
+    - Inside ``LabArchivesSession.operation()``, folders and pages are read
+      once, so one someone else renames or moves during it may not be seen.
 """
 
 from __future__ import annotations
@@ -477,6 +479,34 @@ class LabArchivesSession:
         self._user = user
         self._destination = destination
         self._closed = False
+        self._operations = 0  # how many operation() blocks are open
+        self._read_notebooks: set[str] = set()  # IDs read fresh in the open operation
+
+    @contextlib.contextmanager
+    def operation(self) -> Iterator[None]:
+        """Read each notebook and folder level at most once inside this block.
+
+        Outside it, every call reads the notebook fresh from LabArchives.
+        Inside it, the first call that reaches a notebook reads it, and later
+        calls reuse those folder levels, so a batch of calls under one
+        experiment costs one ``get_tree_level`` request per level instead of
+        one per level per call. Folders and pages this session creates are
+        seen at once. Entries on a page are still read fresh by every call,
+        so conflict checks are unchanged, and a folder or page not found in
+        what was read is looked up again before it is created or reported
+        missing. Folders and pages that someone else renames or moves during
+        the block may not be seen: a write still goes to a moved folder, wherever
+        it now is. Blocks can nest; the outermost one sets the bounds. The
+        block covers every call on this session, so use a session from one
+        thread at a time.
+        """
+        if not self._operations:
+            self._read_notebooks.clear()
+        self._operations += 1
+        try:
+            yield
+        finally:
+            self._operations -= 1
 
     @property
     def destination(self) -> str:
@@ -656,7 +686,7 @@ class LabArchivesSession:
             raise ValidationError("Files go inside a notebook, not at the root.")
         with _labarchives_errors(f"write {name!r} in {self._describe(path)}"):
             _, node = self._walk(path, create=False, prefer_page=True)
-            page = self._page(node, FILES_PAGE, create=True) if node.is_dir() else node
+            page = self._page(node, FILES_PAGE, create=True) if node.is_dir() else node.refresh()
             caption = FILE_CAPTION + name
             matches = [
                 entry
@@ -707,7 +737,9 @@ class LabArchivesSession:
         makes missing folders, and a page for the last name if
         ``prefer_page``; never a notebook. Re-reads every level, because
         ``labapi`` caches what it has seen and someone may have changed the
-        notebook since.
+        notebook since. Inside ``operation()``, re-reads a notebook only the
+        first time, and a level only when a name isn't found there, so a
+        miss is never decided from a stale listing.
         """
         notebook_name, *names = path.parts
         all_notebooks = list(self._user.notebooks.all_values())
@@ -725,7 +757,12 @@ class LabArchivesSession:
                 "MetaRelay doesn't create notebooks."
             )
         notebook = notebooks[0]
-        notebook.refresh()
+        # Fresh: everything below `node` is read from LabArchives on first use.
+        fresh = not self._operations or notebook.id not in self._read_notebooks
+        if fresh:
+            notebook.refresh()
+            if self._operations:
+                self._read_notebooks.add(notebook.id)
 
         node = notebook
         for depth, name in enumerate(names, start=2):
@@ -733,6 +770,13 @@ class LabArchivesSession:
             last = depth == len(path.parts)
             children = [child for child in node.children if _is_container(child)]
             named = _named(children, name, _TREE_ID)
+            if not named and not fresh:
+                # Before creating it or reporting it missing, check that someone
+                # (or a create whose reply was lost) didn't add it since.
+                node.refresh()
+                fresh = True
+                children = [child for child in node.children if _is_container(child)]
+                named = _named(children, name, _TREE_ID)
             where = f"{str(here.parent)!r} has"
             if not named and (
                 wrong_id := _unknown_id(children, name, _TREE_ID, "folder or page", where)
@@ -771,7 +815,7 @@ class LabArchivesSession:
     def _records_page(self, node: Any, *, create: bool) -> Any | None:
         """The page that holds records for the container ``node``."""
         if not node.is_dir():
-            return node
+            return node.refresh()  # its entries, even inside operation()
         return self._page(node, RECORDS_PAGE, create=create)
 
     def _page(self, node: Any, name: str, *, create: bool) -> Any | None:
@@ -782,8 +826,15 @@ class LabArchivesSession:
         settles on the same one: the one with entries, or else the lowest ID.
         The extra page stays, empty; labapi can't delete a page, only move it
         to a visible "API Deleted Items" folder.
+
+        Inside ``operation()`` the folder's listing may be stale, so a missing
+        page is checked with a fresh read: a write must not take a page
+        someone else just made for empty and skip the conflict check.
         """
         pages = self._pages_named(node, name)
+        if not pages and self._operations:
+            node.refresh()
+            pages = self._pages_named(node, name)
         if not pages and create:
             node.create(labapi.NotebookPage, name)
             node.refresh()
@@ -800,7 +851,10 @@ class LabArchivesSession:
 
     @staticmethod
     def _pages_named(node: Any, name: str) -> list[Any]:
-        return [child for child in node.children if not child.is_dir() and child.name == name]
+        # Refreshed so their entries are read fresh, even inside operation().
+        return [
+            child.refresh() for child in node.children if not child.is_dir() and child.name == name
+        ]
 
     def _saved_checksum(self, page: Any, entry_id: str) -> str:
         """``preview_checksum`` of a text entry as LabArchives saved it."""

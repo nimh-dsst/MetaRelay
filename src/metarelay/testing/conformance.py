@@ -147,6 +147,27 @@ class BackendConformance:
         session.close()
         session.close()
 
+    def test_calls_work_the_same_inside_an_operation(
+        self, session: Session, container: LogicalPath, make_record
+    ) -> None:
+        child = container / "child"
+        with session.operation():
+            session.ensure_container(child)
+            assert _paths(session.list_containers(container)) == {child}
+            record = make_record()
+            receipt = session.write_record(child, record)
+            with session.operation():  # nested
+                assert session.read_record(child, record.record_id).record == record
+                assert [item.record for item in session.list_records(child)] == [record]
+            with pytest.raises(ConflictError):
+                session.write_record(child, make_record(label="second"))
+        # The session works as before once the block ends, even by an error.
+        with pytest.raises(NotFoundError), session.operation():
+            session.read_record(child, "missing")
+        updated = make_record(label="second")
+        session.write_record(child, updated, prior_receipt=receipt)
+        assert session.read_record(child, record.record_id).record == updated
+
     # Containers
 
     def test_ensure_container_is_idempotent(self, session: Session) -> None:

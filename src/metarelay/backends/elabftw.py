@@ -594,6 +594,10 @@ class ElabFTWSession:
             native_id=str(upload_id),
         )
 
+    def operation(self) -> contextlib.AbstractContextManager[None]:
+        """Nothing to reuse: each call finds its entry with one search."""
+        return contextlib.nullcontext()
+
     def close(self) -> None:
         if not self._closed:
             self._closed = True

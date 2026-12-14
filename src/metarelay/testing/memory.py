@@ -16,6 +16,7 @@ It passes the same conformance suite as every real backend.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -139,6 +140,10 @@ class MemorySession:
             checksum=hashlib.sha256(data).hexdigest(),
             size=len(data),
         )
+
+    def operation(self) -> contextlib.AbstractContextManager[None]:
+        """Nothing to reuse in memory; here for the protocol."""
+        return contextlib.nullcontext()
 
     def close(self) -> None:
         self.closed = True
