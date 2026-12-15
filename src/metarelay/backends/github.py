@@ -703,6 +703,10 @@ class GitHubSession:
 
         return self._with_retries(where, attempt)
 
+    def operation(self) -> contextlib.AbstractContextManager[None]:
+        """Nothing more to reuse: folder listings are already cached by SHA."""
+        return contextlib.nullcontext()
+
     def close(self) -> None:
         if not self._closed:
             self._closed = True

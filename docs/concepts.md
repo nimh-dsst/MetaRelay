@@ -119,6 +119,17 @@ a person's edits.
 The `metarelay` command does the same: `metarelay write` lists the edits,
 and `metarelay write --accept-edits` accepts them and updates your JSON file.
 
+## Many calls in one task
+
+When one task makes several calls, such as listing an experiment's folders
+and then its records, wrap them in `with session.operation():`. Every
+backend accepts it, so the same code works whatever the URI. Inside the
+block a backend may reuse what an earlier call read, so changes others make
+during the block may not be seen. It never reuses what a conflict check
+reads, and it sees its own writes at once. Today only LabArchives reuses
+anything ([LabArchives](labarchives.md#many-calls-in-a-row)); the other
+backends are already fast here and run the calls as they are.
+
 ## Errors
 
 Every backend raises the same errors, all subclasses of `MetaRelayError`:

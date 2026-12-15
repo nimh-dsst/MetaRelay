@@ -71,13 +71,16 @@ def open_notebook(
     if notebook not in notebooks:
         raise NotFoundError(f"No notebook named {notebook!r}. Yours: {', '.join(notebooks)}.")
 
-    # Folders and pages inside it. holds_records is True for a page.
+    # One operation reads each folder on the way to `where` once for both
+    # calls below, instead of once per call.
     where = LogicalPath((notebook, *inside.parts))
-    containers = session.list_containers(where)
+    with session.operation():
+        # Folders and pages inside it. holds_records is True for a page.
+        containers = session.list_containers(where)
 
-    # Records are found by caption, on the page itself or on the
-    # "MetaRelay records" page of a folder.
-    records = {stored.record.record_id: stored for stored in session.list_records(where)}
+        # Records are found by caption, on the page itself or on the
+        # "MetaRelay records" page of a folder.
+        records = {stored.record.record_id: stored for stored in session.list_records(where)}
     # [/docs:open-notebook]
 
     if record_id is not None and record_id not in records:

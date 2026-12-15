@@ -424,6 +424,10 @@ class LocalSession:
             size=len(data),
         )
 
+    def operation(self) -> contextlib.AbstractContextManager[None]:
+        """Nothing to reuse: reading the disk is cheap. Here for the protocol."""
+        return contextlib.nullcontext()
+
     def close(self) -> None:
         """Nothing to release; here for the protocol."""
 

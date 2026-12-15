@@ -19,6 +19,7 @@ reported instead of looking like an empty container.
 
 from __future__ import annotations
 
+from contextlib import AbstractContextManager
 from typing import Protocol, runtime_checkable
 
 from metarelay.core.conflict import WriteMode
@@ -132,6 +133,18 @@ class Session(Protocol):
 
         Raises:
             NotFoundError: If the container at ``path`` does not exist.
+        """
+        ...
+
+    def operation(self) -> AbstractContextManager[None]:
+        """Group the calls in a ``with`` block into one task, such as opening an experiment.
+
+        Inside the block a backend may reuse what an earlier call read instead
+        of reading it again, so changes others make during the block may not
+        be seen. It never reuses what a conflict check reads, and what the
+        session itself writes is seen at once. Blocks can nest. Outside one,
+        every call reads fresh. A backend with nothing to reuse returns
+        ``contextlib.nullcontext()``.
         """
         ...
 
