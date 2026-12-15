@@ -78,7 +78,8 @@ Limits
     - Notebooks are listed as they were at login. A notebook created
       elsewhere appears after the next login.
     - Inside ``LabArchivesSession.operation()``, folders and pages are read
-      once, so one someone else renames or moves during it may not be seen.
+      once, so a change someone else makes to a folder already read (a new
+      folder or page, a new duplicate name, a rename or move) may not be seen.
 """
 
 from __future__ import annotations
@@ -494,9 +495,10 @@ class LabArchivesSession:
         seen at once. Entries on a page are still read fresh by every call,
         so conflict checks are unchanged, and a folder or page not found in
         what was read is looked up again before it is created or reported
-        missing. Folders and pages that someone else renames or moves during
-        the block may not be seen: a write still goes to a moved folder, wherever
-        it now is. Blocks can nest; the outermost one sets the bounds. The
+        missing. A change someone else makes to a folder already read may not
+        be seen: a new folder or page missing from ``list_containers``, a new
+        duplicate name, or a rename or move. A write still goes to a moved
+        folder, wherever it now is. Blocks can nest; the outermost one sets the bounds. The
         block covers every call on this session, so use a session from one
         thread at a time.
         """

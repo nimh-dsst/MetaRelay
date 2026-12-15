@@ -224,14 +224,15 @@ with session.operation():
 Inside the block, each notebook and folder is read once, by the first call
 that reaches it, and later calls reuse it. The
 [example above](#opening-a-notebook) does this. Folders and pages the session
-creates in the block are seen at once, and duplicate names raise the same
-errors. Entries on a page are still read by every call, so conflict checks
+creates in the block are seen at once, and duplicate names already in what
+was read raise the same errors. Entries on a page are still read by every call, so conflict checks
 are unchanged. When a folder or page isn't in what was read, MetaRelay reads
 that level again before creating it or reporting it missing, so a folder or
 records page someone else just made is found, not made twice.
 
-What the block can miss is a folder or page that someone else renames or
-moves during it. A write still goes to a moved folder, wherever it now is,
+What the block can miss is a change someone else makes to a folder already
+read: a new folder or page missing from `list_containers`, a new duplicate
+name, or a rename or move. A write still goes to a moved folder, wherever it now is,
 even LabArchives' "API Deleted Items" folder, and reports success. So keep a
 block to one task, and don't hold one open while waiting on a person. The
 block covers every call on the session, so use a session from one thread at
