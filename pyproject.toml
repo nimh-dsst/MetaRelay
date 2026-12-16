@@ -32,7 +32,9 @@ dependencies = [
 [project.optional-dependencies]
 # 1.2.0 is the first labapi that reads the error code LabArchives nests inside
 # the API class root. Without it a bad login is not an authentication error.
-labarchives = ["labapi>=1.2.0,<2"]
+# 1.3.0 raises TransportError for a request that got no response, naming the
+# failure (SSLError, ConnectionError) without the signed URL.
+labarchives = ["labapi>=1.3.0,<2"]
 elabftw = ["elabapi-python>=6,<7"]
 github = ["httpx>=0.28,<1"]
 # Only for to_nwb builders. Imported when a builder is loaded, never by `import metarelay`.

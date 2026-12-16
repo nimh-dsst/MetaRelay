@@ -14,6 +14,7 @@ from http import HTTPStatus
 from urllib.parse import parse_qsl, urlsplit
 
 import pytest
+import requests
 
 from metarelay import (
     ROOT,
@@ -1209,3 +1210,33 @@ def test_preview_edit_that_keeps_the_marker_conflicts(
     fake.edit_entry(eid, edited)
     with pytest.raises(ConflictError, match="edited directly"):
         session.write_record(STUDY, make_record(diameter_um=200.0), prior_receipt=receipt)
+
+
+@pytest.mark.parametrize(
+    ("failure", "hint"),
+    [
+        (requests.exceptions.SSLError, "REQUESTS_CA_BUNDLE"),
+        (requests.exceptions.ConnectionError, None),
+    ],
+)
+def test_a_request_with_no_response_says_why_without_the_signed_url(
+    session: LabArchivesSession, monkeypatch: pytest.MonkeyPatch, failure, hint
+) -> None:
+    # labapi 1.3 raises TransportError for these, naming only the failure.
+    signed = "https://labarchives.example/api/tree_tools/get_tree_level?akid=AKID&sig=SIG"
+
+    def fail(*_args, **_kwargs):
+        raise failure(f"HTTPSConnectionPool: Max retries exceeded with url: {signed}")
+
+    monkeypatch.setattr(requests.Session, "send", fail)
+
+    with pytest.raises(BackendUnavailableError) as raised:
+        session.list_containers(STUDY)
+
+    message = str(raised.value)
+    assert message.startswith(f"Could not reach LabArchives to list {str(STUDY)!r} (")
+    assert f"({failure.__name__})" in message
+    assert (hint in message) if hint else "REQUESTS_CA_BUNDLE" not in message
+    for secret in ("AKID", "SIG", "sig=", "akid=", "get_tree_level"):
+        assert secret not in message
+    assert raised.value.__cause__ is None and raised.value.__suppress_context__
