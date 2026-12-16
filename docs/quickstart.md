@@ -154,7 +154,7 @@ metadata/
     └── Cohort A/
         ├── implant-M1.json      the record
         ├── implant-M1.md        a readable table of it
-        └── .metarelay/          index and write history
+        └── .metarelay/          index, write history, and written checksums
 ```
 
 ## From the command line

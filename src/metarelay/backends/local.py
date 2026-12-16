@@ -10,7 +10,9 @@ conformance suite in CI. Layout under the destination folder::
         ├── trace.csv                a file from write_file
         └── .metarelay/
             ├── index.json           which files here are records; rebuilt if deleted
-            └── history.jsonl        one line per write, appended
+            ├── history.jsonl        one line per write, appended
+            ├── previews/implant-M1  the preview's checksum as MetaRelay last wrote it
+            └── records/implant-M1   the record's checksum as MetaRelay last wrote it
 
 The destination folder's own ``.metarelay/destination.json`` holds an ID made
 on the first write. It identifies the destination: receipts carry it, so
@@ -19,7 +21,10 @@ renamed, or mounted at another path.
 
 The conflict token is the SHA-256 of the record's ``.json`` file, so the
 receipt changes with any edit to the file. Conflicts are decided on the
-record's content, so reformatting the JSON by hand is not a conflict.
+record's content, so reformatting the JSON by hand is not a conflict. A
+record whose content differs from the one MetaRelay last wrote
+(``.metarelay/records/<record_id>``) was edited by hand, and a write over it
+is a conflict even with a receipt read after the edit (D7).
 
 Names are compared ignoring case and Unicode spelling on every OS. A
 container, record ID or file name that matches an existing one only that way
@@ -84,6 +89,11 @@ PREVIEWS_DIR = "previews"
 """``.metarelay/previews/<record_id>`` holds the ``preview_checksum`` of that
 record's preview as MetaRelay last wrote it. One file per record, so two
 writers in the same folder can't lose each other's."""
+RECORDS_DIR = "records"
+"""``.metarelay/records/<record_id>`` holds the ``record_checksum`` of that
+record as MetaRelay last wrote it, so a hand edit to the ``.json`` file is
+caught even after a read. Records written before MetaRelay kept these have
+none until their next write."""
 INDEX_VERSION = 1
 DESTINATION_FILE = "destination.json"
 """``.metarelay/destination.json`` in the destination folder (not in each
@@ -189,6 +199,22 @@ def _read_optional(path: Path) -> bytes | None:
         return path.read_bytes()
     except FileNotFoundError:
         return None
+
+
+def _stored_checksum(where: Path, if_deleted: str) -> str | None:
+    """The checksum in one of MetaRelay's ``.metarelay/<kind>/<record_id>`` files."""
+    data = _read_optional(where)
+    if data is None:
+        return None
+    checksum = data.decode(errors="replace").strip()
+    if len(checksum) != 64 or any(char not in "0123456789abcdef" for char in checksum):
+        raise ValidationError(f"{where} is damaged. Delete it; {if_deleted}.")
+    return checksum
+
+
+def _store_checksum(where: Path, checksum: str) -> None:
+    where.parent.mkdir(parents=True, exist_ok=True)
+    _write_atomic(where, (checksum + "\n").encode())
 
 
 def _nfc(name: str) -> str:
@@ -298,6 +324,7 @@ class LocalSession:
             if remote_bytes is not None:
                 remote_checksum = self._checksum_on_disk(remote_bytes)
             written_preview = self._written_preview(folder, record_id)
+            written_record = self._written_record(folder, record_id)
             action = decide_write(  # also rejects an unknown mode
                 mode=mode,
                 local_checksum=record_checksum(record),
@@ -309,6 +336,7 @@ class LocalSession:
                     else None
                 ),
                 written_preview_checksum=written_preview,
+                written_checksum=written_record,
                 preview_diff=lambda: stored_preview_diff(
                     remote_bytes,
                     remote_preview.decode(errors="replace") if remote_preview is not None else None,
@@ -332,6 +360,7 @@ class LocalSession:
                 _write_atomic(md_file, preview.encode())
                 self._update_index(folder, records={record_id})
                 self._remember_preview(folder, record_id, preview)
+                self._remember_record(folder, record_id, record_checksum(record))
                 self._append_history(
                     folder,
                     kind="record",
@@ -343,10 +372,14 @@ class LocalSession:
                 )
             else:
                 # Same content: leave it alone, but restore a missing preview
-                # and index entry. An edited preview is not touched.
+                # and index entry, and take the record as MetaRelay's own if
+                # it was edited to exactly this content. An edited preview is
+                # not touched.
                 if remote_preview is None:
                     _write_atomic(md_file, preview.encode())
                     self._remember_preview(folder, record_id, preview)
+                if written_record not in {None, remote_checksum}:
+                    self._remember_record(folder, record_id, record_checksum(record))
                 self._update_index(folder, records={record_id})
 
         return self._read(path, folder, record_id).receipt
@@ -545,22 +578,22 @@ class LocalSession:
         return StoredRecord(record=record, receipt=receipt)
 
     def _written_preview(self, folder: Path, record_id: str) -> str | None:
-        where = folder / META_DIR / PREVIEWS_DIR / record_id
-        data = _read_optional(where)
-        if data is None:
-            return None
-        checksum = data.decode(errors="replace").strip()
-        if len(checksum) != 64 or any(char not in "0123456789abcdef" for char in checksum):
-            raise ValidationError(
-                f"{where} is damaged. Delete it; MetaRelay then compares edits "
-                "against the preview as it is now."
-            )
-        return checksum
+        return _stored_checksum(
+            folder / META_DIR / PREVIEWS_DIR / record_id,
+            "MetaRelay then compares edits against the preview as it is now",
+        )
+
+    def _written_record(self, folder: Path, record_id: str) -> str | None:
+        return _stored_checksum(
+            folder / META_DIR / RECORDS_DIR / record_id,
+            "MetaRelay then catches a hand edit to the record only with a receipt from before it",
+        )
 
     def _remember_preview(self, folder: Path, record_id: str, preview: str) -> None:
-        previews = folder / META_DIR / PREVIEWS_DIR
-        previews.mkdir(parents=True, exist_ok=True)
-        _write_atomic(previews / record_id, (preview_checksum(preview) + "\n").encode())
+        _store_checksum(folder / META_DIR / PREVIEWS_DIR / record_id, preview_checksum(preview))
+
+    def _remember_record(self, folder: Path, record_id: str, checksum: str) -> None:
+        _store_checksum(folder / META_DIR / RECORDS_DIR / record_id, checksum)
 
     def _load_destination_id(self) -> str | None:
         where = self.root / META_DIR / DESTINATION_FILE

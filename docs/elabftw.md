@@ -118,6 +118,11 @@ record after the edit. Keep the edit by copying it into the record, or
 replace it with `mode="force"`. Forcing rebuilds the whole entry from the
 stored records, so it also replaces hand edits to the other records' tables.
 
+The record JSON in `metadata.metarelay.records` is not part of that
+checksum. An edit made there, in eLabFTW's metadata editor, is caught only
+if your receipt is from before it; a receipt from a read after it accepts
+it, and the next write replaces it.
+
 The error's `preview_diff` says what changed ([Concepts](concepts.md#when-someone-edited-the-preview)):
 each value that differs from what MetaRelay wrote, in the body's tables or
 in the eLabFTW fields, with its record ID, so an edit to another record in

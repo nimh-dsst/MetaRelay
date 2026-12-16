@@ -43,9 +43,18 @@ Edits made directly to the preview (a notebook entry, or the `.md` file) also co
 change at the destination, so they are not overwritten silently. That holds
 even if you read the record after the edit: a read returns the JSON, not the
 preview, so its receipt still describes the preview MetaRelay last wrote.
-On LabArchives, a hand edit to the record's JSON attachment is caught the same
-way, after a read too. On the other backends, an edit to the stored record is
-caught only if your receipt is from before it.
+MetaRelay also keeps the checksum of the record as it last wrote it, so a
+hand edit to the stored record itself (the `.json` file on disk or on GitHub,
+the JSON attachment in LabArchives) is caught the same way, after a read too.
+Writing exactly the edited record is not a conflict: nothing is lost, and
+MetaRelay takes it as its own last write. Two cases are caught only if your
+receipt is from before the edit:
+
+- eLabFTW keeps the record JSON in the entry's `metadata.metarelay.records`,
+  outside the body and fields it checksums, so an edit made there (in
+  eLabFTW's metadata editor) is one of them.
+- A record written by MetaRelay 0.3 or earlier has no stored record checksum
+  until its next write.
 
 ## Handling a conflict
 
@@ -207,6 +216,9 @@ already exist.
 - `.metarelay/index.json` lists which files are records. Delete it, and it is
   rebuilt from the `.json` files.
 - `.metarelay/history.jsonl` gets one line per write.
+- `.metarelay/previews/{id}` and `.metarelay/records/{id}` hold the checksums
+  of the preview and the record as MetaRelay last wrote them, so a hand edit
+  to either file is a conflict even after a read.
 - Names that are unsafe on any common filesystem are rejected everywhere
   (`\ : * ? " < > |`, a trailing dot or space, `CON`, `NUL`, …). Names
   starting with `.` are reserved.

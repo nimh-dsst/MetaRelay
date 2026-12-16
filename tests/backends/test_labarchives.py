@@ -135,6 +135,10 @@ class TestLabArchivesBackend(BackendConformance):
         eid = session.read_record(path, record_id).receipt.backend_ids["preview_entry_id"]
         self.fake.edit_entry(eid, self.fake.entry_data(eid).replace(old, new))
 
+    def edit_record(self, session, path, record) -> None:
+        receipt = session.read_record(path, record.record_id).receipt
+        replace_by_hand(self.fake, receipt, record)
+
 
 @pytest.fixture
 def session(base_url: str) -> LabArchivesSession:
@@ -1014,36 +1018,6 @@ def replace_by_hand(fake: FakeLabArchives, receipt, record) -> None:
     """Upload a new version of the record's attachment, as a person would."""
     data = record.model_dump_json(indent=2).encode()
     fake.replace_attachment(receipt.backend_ids["attachment_entry_id"], data)
-
-
-def test_attachment_edited_by_hand_conflicts_after_a_read(
-    session: LabArchivesSession, fake: FakeLabArchives, make_record
-) -> None:
-    receipt = session.write_record(STUDY, make_record(diameter_um=400))
-    replace_by_hand(fake, receipt, make_record(diameter_um=420))
-
-    # The read's receipt matches the edited attachment; the caption doesn't.
-    from_read = session.read_record(STUDY, "fiber-1").receipt
-    with pytest.raises(ConflictError, match="edited directly at the destination"):
-        session.write_record(STUDY, make_record(diameter_um=200), prior_receipt=from_read)
-    assert session.read_record(STUDY, "fiber-1").record.payload == {"diameter_um": 420.0}
-
-    session.write_record(STUDY, make_record(diameter_um=200), mode=WriteMode.FORCE)
-    assert session.read_record(STUDY, "fiber-1").record.payload == {"diameter_um": 200.0}
-
-
-def test_writing_the_edited_content_takes_it_as_written(
-    session: LabArchivesSession, fake: FakeLabArchives, make_record
-) -> None:
-    receipt = session.write_record(STUDY, make_record(diameter_um=400))
-    replace_by_hand(fake, receipt, make_record(diameter_um=420))
-    from_read = session.read_record(STUDY, "fiber-1").receipt
-
-    # Nothing to write, but the caption now holds the edited record's checksum,
-    # so the next write isn't refused.
-    same = session.write_record(STUDY, make_record(diameter_um=420), prior_receipt=from_read)
-    assert same.conflict_token == from_read.conflict_token
-    session.write_record(STUDY, make_record(diameter_um=200), prior_receipt=same)
 
 
 def test_captions_without_the_record_checksum_cant_tell_until_rewritten(

@@ -64,3 +64,12 @@ class TestGitHubLive(BackendConformance):
             "Edit a preview value by hand (MetaRelay live test)",
             "edit the preview",
         )
+
+    def edit_record(self, session, path, record) -> None:
+        receipt = session.read_record(path, record.record_id).receipt
+        session._commit(
+            session._head(),
+            {receipt.backend_ids["path"]: record.model_dump_json(indent=2).encode()},
+            "Edit the record by hand (MetaRelay live test)",
+            "edit the record",
+        )
