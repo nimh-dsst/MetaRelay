@@ -144,6 +144,43 @@ class TestPreviewEdits:
         assert not raised.value.preview_edited
 
 
+class TestRecordEdits:
+    """The record itself edited by hand at the destination (a replaced
+    LabArchives attachment): caught even with a receipt read after the edit."""
+
+    def test_a_receipt_read_after_the_edit_still_conflicts(self) -> None:
+        # The receipt matches the edited record; the written checksum doesn't.
+        with pytest.raises(ConflictError, match="edited directly at the destination") as raised:
+            decide(remote=OTHER, prior=receipt(OTHER), written_checksum=PRIOR)
+        assert not raised.value.preview_edited
+
+    def test_force_overwrites_it(self) -> None:
+        assert (
+            decide(WriteMode.FORCE, remote=OTHER, prior=receipt(OTHER), written_checksum=PRIOR)
+            is WriteAction.WRITE
+        )
+
+    def test_writing_the_edited_content_is_not_a_conflict(self) -> None:
+        # Nothing would be lost: the caller writes exactly what is there.
+        assert (
+            decide(remote=LOCAL, prior=receipt(LOCAL), written_checksum=PRIOR) is WriteAction.SKIP
+        )
+
+    def test_an_unedited_record_is_written(self) -> None:
+        assert decide(remote=PRIOR, prior=receipt(), written_checksum=PRIOR) is WriteAction.WRITE
+
+    def test_an_edited_preview_too_says_so(self) -> None:
+        with pytest.raises(ConflictError, match="also edited by hand") as raised:
+            decide(
+                remote=OTHER,
+                prior=receipt(OTHER, "p1"),
+                remote_preview="p2",
+                written_preview_checksum="p1",
+                written_checksum=PRIOR,
+            )
+        assert raised.value.preview_edited
+
+
 @pytest.mark.parametrize("mode", ["create", "upsert", "force"])
 def test_mode_as_a_string_acts_like_the_enum(mode: str) -> None:
     # "create" used to fail the ``is`` checks and act like upsert.

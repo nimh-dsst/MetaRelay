@@ -67,6 +67,7 @@ def decide_write(
     prior_receipt: Receipt | None,
     remote_preview_checksum: str | None = None,
     written_preview_checksum: str | None = None,
+    written_checksum: str | None = None,
     preview_diff: Callable[[], PreviewDiff | None] | None = None,
     entry_edited: bool = False,
     record_id: str | None = None,
@@ -82,6 +83,17 @@ def decide_write(
         prior_receipt: The receipt from the last write or read, if any.
         remote_preview_checksum: ``preview_checksum`` of the preview at the
             destination now, for backends that track previews (D7).
+        written_preview_checksum: ``preview_checksum`` of the preview as
+            MetaRelay last wrote it, kept at the destination. If the preview
+            there differs, it was edited by hand; a conflict over the record
+            then says so.
+        written_checksum: ``record_checksum`` of the record as MetaRelay last
+            wrote it, kept at the destination. If the record there differs, it
+            was edited by hand: a ``ConflictError`` even when
+            ``prior_receipt`` was read after the edit, unless the record being
+            written is that same content. ``None`` if the backend doesn't keep
+            it, or the destination has none yet (written by an earlier
+            version); then only ``prior_receipt`` can tell.
         preview_diff: Says what changed in an edited preview (usually a
             ``preview.preview_diff`` call). Called only when the preview was
             edited; its result goes on the ``ConflictError``.
@@ -134,6 +146,14 @@ def decide_write(
     elif remote_checksum not in {prior_receipt.checksum, local_checksum}:
         raise _changed(
             "The record changed at the destination since it was last synced.", hand_edited
+        )
+    elif written_checksum is not None and remote_checksum not in {written_checksum, local_checksum}:
+        # The receipt was read after the edit, so it matches the edited record.
+        raise _changed(
+            "The record was edited directly at the destination since MetaRelay last wrote "
+            "it. Read it to see the edit. To keep the edit, copy it into the record first. "
+            "Then write again with mode='force' to replace it.",
+            hand_edited,
         )
 
     if prior_receipt is not None:

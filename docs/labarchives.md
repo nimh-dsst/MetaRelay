@@ -96,7 +96,7 @@ with session.operation():
 | Records and files in a page | On that page |
 | Records in a folder or notebook | On the `MetaRelay records` page inside it, created on the first write |
 | Files (`write_file`) in a folder or notebook | On the `MetaRelay files` page inside it |
-| One record | A rich-text entry that shows the record as tables, plus a JSON attachment `<record_id>.json` captioned `MetaRelay record \| <record_id> \| preview <entry ID> \| checksum <sha256>`: it names that entry and records its checksum as of MetaRelay's last write |
+| One record | A rich-text entry that shows the record as tables, plus a JSON attachment `<record_id>.json` captioned `MetaRelay record \| <record_id> \| preview <entry ID> \| checksum <sha256> \| record <checksum>`: it names that entry, and records the entry's checksum and the record's checksum as of MetaRelay's last write |
 
 Pages made in LabArchives count too: if `Equipment` is a page, records written
 to `("Lab Notebook", "Study", "Equipment")` go on it. A page can't contain
@@ -193,14 +193,20 @@ don't find the code there, so a bad login would not raise
 
 ## Edits made in LabArchives
 
-The JSON attachment is the source of truth. If someone changes it, or edits
-the table entry, in LabArchives, the next write raises `ConflictError`
-instead of overwriting their change. That holds even if they deleted
-everything in the table entry (the attachment's caption names the entry), and
-even if your code read the record after the edit: a read returns the JSON,
-not the table, so its receipt keeps the table's checksum from MetaRelay's
-last write, which the caption stores. Keep the edit by copying it into
-the record, or replace it with `mode="force"`.
+The JSON attachment is the source of truth. If someone changes it (uploads a
+new version), or edits the table entry, in LabArchives, the next write raises
+`ConflictError` instead of overwriting their change. That holds even if they
+deleted everything in the table entry (the attachment's caption names the
+entry), and even if your code read the record after the edit. The caption
+stores the checksums of the table entry and of the record from MetaRelay's
+last write, so MetaRelay compares with what it wrote, not with what your
+code last read. Keep the edit by copying it into the record, or replace it
+with `mode="force"`. Writing exactly the edited record is not a conflict:
+nothing is lost, and MetaRelay keeps it as its own last write.
+
+Records written by MetaRelay 0.3 or earlier have no record checksum in their
+caption. For those, an edit to the attachment is caught only if your receipt
+is from before the edit. The next write adds the checksum.
 
 The error's `preview_diff` lists the values that changed in the table entry
 ([Concepts](concepts.md#when-someone-edited-the-preview)). LabArchives rewrites the HTML it

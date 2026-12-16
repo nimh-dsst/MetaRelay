@@ -112,6 +112,10 @@ receipt = session.write_record(where, record, prior_receipt=prior)
    - `create` mode with a record there: `ConflictError`;
    - content other than the new record's or the one `prior` describes:
      `ConflictError`;
+   - a record that differs from the one MetaRelay last wrote there
+     (`written_checksum`, which LabArchives keeps in the attachment's
+     caption), unless it is the new record's content: `ConflictError`,
+     even when `prior` was read after the edit;
    - a preview edited since `prior`: `ConflictError`;
    - otherwise, skip if the content is already the same, or write.
 

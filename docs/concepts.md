@@ -43,6 +43,9 @@ Edits made directly to the preview (a notebook entry, or the `.md` file) also co
 change at the destination, so they are not overwritten silently. That holds
 even if you read the record after the edit: a read returns the JSON, not the
 preview, so its receipt still describes the preview MetaRelay last wrote.
+On LabArchives, a hand edit to the record's JSON attachment is caught the same
+way, after a read too. On the other backends, an edit to the stored record is
+caught only if your receipt is from before it.
 
 ## Handling a conflict
 
