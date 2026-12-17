@@ -47,14 +47,17 @@ def add_fiber_photometry(payload: FiberPhotometry, nwbfile: pynwb.NWBFile) -> An
     """Add the ``FiberPhotometry`` container to ``nwbfile.lab_meta_data``, and return it.
 
     The devices the table names must already be in ``nwbfile.devices``: add
-    the ``devices.*`` records first. The indicators' injections and vectors
+    the ``devices.*`` records first. A commanded voltage series a row names
+    must already be in ``nwbfile.acquisition``: add it first, since it is
+    recorded data, not a record. The indicators' injections and vectors
     go in ``fiber_photometry_virus_injections`` and
     ``fiber_photometry_viruses``. An injection or vector that several
     indicators share is built once, as long as every copy of it is the
     same; a different one under the same name raises ``ValidationError``.
 
-    A payload that lacks a field NWB requires, a row that names a device
-    that isn't in the file or is of the wrong type, or a name already in
+    A payload that lacks a field NWB requires, a row that names a device or
+    a commanded voltage series that isn't in the file or is of the wrong
+    type, or a name already in
     ``lab_meta_data`` raises ``ValidationError``, and leaves the file as it
     was. The model itself refuses a row that names an indicator the record
     doesn't have, or optional columns set in some rows but not others.
@@ -119,6 +122,10 @@ def _row(
         name = getattr(row, column)
         if name is not None:
             values[column] = _device(index, column, name, model, nwbfile)
+    if row.commanded_voltage_series is not None:
+        values["commanded_voltage_series"] = _commanded_voltage_series(
+            index, row.commanded_voltage_series, nwbfile
+        )
     return values
 
 
@@ -142,6 +149,28 @@ def _device(index: int, column: str, name: str, model: type, nwbfile: pynwb.NWBF
             "nwb_device_type",
         )
     return device
+
+
+def _commanded_voltage_series(index: int, name: str, nwbfile: pynwb.NWBFile) -> Any:
+    column = "commanded_voltage_series"
+    series = nwbfile.acquisition.get(name)
+    if series is None:
+        _refuse_row(
+            index,
+            column,
+            f"names {column} {name!r}, which is not in the NWB file's acquisition. "
+            "Add the series first.",
+            "nwb_series_missing",
+        )
+    if not isinstance(series, ndx_fiber_photometry.CommandedVoltageSeries):
+        _refuse_row(
+            index,
+            column,
+            f"names {column} {name!r}, which is of type {type(series).__name__}, "
+            "not CommandedVoltageSeries.",
+            "nwb_series_type",
+        )
+    return series
 
 
 def _refuse_row(index: int, column: str, problem: str, kind: str) -> NoReturn:

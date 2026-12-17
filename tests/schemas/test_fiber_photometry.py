@@ -67,6 +67,15 @@ class TestModel:
     def test_the_example_is_complete(self) -> None:
         assert missing_ndx_fields(FiberPhotometry.model_validate(EXAMPLE)) == []
 
+    def test_a_record_without_commanded_voltage_keeps_its_normal_form(self) -> None:
+        # The column was added to version 1: a record stored before it has
+        # the same normal form, and so the same checksum, as before.
+        registry = SchemaRegistry()
+        register_definition(FIBER_PHOTOMETRY, registry)
+        normal = registry.validate_payload(FIBER_PHOTOMETRY.schema_id, 1, EXAMPLE)
+        assert "commanded_voltage_series" not in normal["fiber_photometry_table"]["rows"][0]
+        assert normal == EXAMPLE
+
     def test_lists_missing_fields_inside_rows_and_indicators_by_index(self) -> None:
         record = FiberPhotometry.model_validate(
             payload(
@@ -172,6 +181,7 @@ class TestModel:
             ("dichroic_mirror", "dichroic-1"),
             ("excitation_filter", "excitation-filter-470"),
             ("emission_filter", "emission-filter-500"),
+            ("commanded_voltage_series", "commanded-voltage-470"),
         ],
     )
     def test_an_optional_column_is_in_every_row_or_none(self, column: str, value: Any) -> None:
@@ -356,6 +366,18 @@ def example_values() -> dict[str, Any]:
         for definition in builtin_definitions(("metarelay.schemas.devices",))
     ]
     return {"devices": devices, "fiber_photometry": EXAMPLE}
+
+
+def add_commanded_voltage(nwbfile: Any, *names: str) -> None:
+    """Add a ``CommandedVoltageSeries`` per name to acquisition, as a recording app would."""
+    import ndx_fiber_photometry
+
+    for name in names:
+        nwbfile.add_acquisition(
+            ndx_fiber_photometry.CommandedVoltageSeries(
+                name=name, data=[0.0, 1.0, 0.0], unit="volts", rate=1000.0, frequency=211.0
+            )
+        )
 
 
 def assert_round_trip(record: FiberPhotometry, read: Any) -> None:
@@ -577,6 +599,58 @@ class TestAddFiberPhotometry:
         container = self.add(payload(fiber_photometry_indicators=[indicator]), nwbfile)
         assert container.fiber_photometry_viruses is None
         assert container.fiber_photometry_virus_injections is None
+
+    def test_a_commanded_voltage_series_reaches_nwb_and_reads_back(
+        self, nwbfile: Any, tmp_path: Path
+    ) -> None:
+        # Each row may name its own series; NWB needs one in every row.
+        record = with_rows(
+            {"commanded_voltage_series": "commanded-voltage-470"},
+            {
+                "commanded_voltage_series": "commanded-voltage-405",
+                "excitation_wavelength_in_nm": 405.0,
+            },
+        )
+        add_commanded_voltage(nwbfile, "commanded-voltage-470", "commanded-voltage-405")
+        self.add(record, nwbfile)
+        path = tmp_path / "commanded_voltage.nwb"
+        io, read = write_and_read(nwbfile, path)
+        try:
+            assert_round_trip(FiberPhotometry.model_validate(record), read)
+            table = read.lab_meta_data["fiber_photometry"].fiber_photometry_table
+            # A link to the series in acquisition, not a copy of it.
+            assert table["commanded_voltage_series"][1] is read.acquisition["commanded-voltage-405"]
+        finally:
+            io.close()
+        assert_valid_nwb(path)
+
+    def test_a_commanded_voltage_series_not_in_the_file_is_refused(self, nwbfile: Any) -> None:
+        record = with_rows({"commanded_voltage_series": "commanded-voltage-470"})
+        with pytest.raises(
+            ValidationError,
+            match=r"Row 0 .* 'commanded-voltage-470', which is not in the NWB file's acquisition",
+        ) as caught:
+            self.add(record, nwbfile)
+        assert [detail["loc"] for detail in caught.value.details] == [
+            ("fiber_photometry_table", "rows", 0, "commanded_voltage_series")
+        ]
+        assert len(nwbfile.lab_meta_data) == 0
+
+    def test_a_series_that_is_not_commanded_voltage_is_refused(self, nwbfile: Any) -> None:
+        import pynwb
+
+        nwbfile.add_acquisition(
+            pynwb.TimeSeries(name="raw-470", data=[0.1, 0.2], unit="volts", rate=10.0)
+        )
+        record = with_rows({"commanded_voltage_series": "raw-470"})
+        with pytest.raises(
+            ValidationError, match="'raw-470', which is of type TimeSeries, not CommandedVoltage"
+        ) as caught:
+            self.add(record, nwbfile)
+        assert [detail["loc"] for detail in caught.value.details] == [
+            ("fiber_photometry_table", "rows", 0, "commanded_voltage_series")
+        ]
+        assert len(nwbfile.lab_meta_data) == 0
 
     def test_a_second_container_with_the_same_name_is_refused(self, nwbfile: Any) -> None:
         self.add(EXAMPLE, nwbfile)
