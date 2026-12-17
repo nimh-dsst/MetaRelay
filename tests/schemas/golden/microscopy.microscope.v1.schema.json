@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "x-metarelay": {
+    "schema_id": "microscopy.microscope",
+    "schema_version": 1
+  },
+  "$defs": {
+    "MicroscopeModel": {
+      "additionalProperties": false,
+      "description": "A model of microscope, such as a Zeiss LSM 980.",
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The model's name in the NWB file, usually its common name, such as \"M470F3\".",
+          "title": "Name",
+          "x-ndx-required": true
+        },
+        "manufacturer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Manufacturer of the device model.",
+          "title": "Manufacturer",
+          "x-ndx-required": true
+        },
+        "model_number": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Model, part, or product number.",
+          "title": "Model Number"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Free-text description of the model.",
+          "title": "Description"
+        }
+      },
+      "title": "MicroscopeModel",
+      "type": "object",
+      "x-ndx-type": "MicroscopeModel"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One microscope.",
+  "properties": {
+    "name": {
+      "anyOf": [
+        {
+          "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The device's name in the NWB file.",
+      "title": "Name",
+      "x-ndx-required": true
+    },
+    "description": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Free-text description of this device.",
+      "title": "Description"
+    },
+    "serial_number": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Serial number of this device.",
+      "title": "Serial Number"
+    },
+    "model": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MicroscopeModel"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The microscope's model."
+    },
+    "technique": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Imaging technique, such as \"confocal\", \"widefield\", or \"light sheet\".",
+      "title": "Technique"
+    }
+  },
+  "title": "Microscope",
+  "type": "object",
+  "x-ndx-type": "Microscope"
+}

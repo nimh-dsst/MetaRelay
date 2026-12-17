@@ -1,0 +1,463 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "x-metarelay": {
+    "schema_id": "microscopy.planar_microscopy_static_image",
+    "schema_version": 1
+  },
+  "$defs": {
+    "IlluminationPattern": {
+      "additionalProperties": false,
+      "description": "How the imaged plane was lit and recorded.\n\n``ndx-microscopy`` also has specific patterns (``PlaneAcquisition``,\n``LineScan``, ``RandomAccessScan``) with fields for live imaging. The MVP\nuses this general one, which the extension offers for any other case.",
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The pattern's name in the NWB file, such as \"point-scan\".",
+          "title": "Name",
+          "x-ndx-required": true
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How the image was acquired, such as \"Point-scanning confocal, one\noptical section\".",
+          "title": "Description"
+        }
+      },
+      "title": "IlluminationPattern",
+      "type": "object",
+      "x-ndx-type": "IlluminationPattern"
+    },
+    "MicroscopyChannel": {
+      "additionalProperties": false,
+      "description": "The channel an image was taken in: the light, and what it showed.",
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The channel's name in the NWB file, such as \"green\".",
+          "title": "Name",
+          "x-ndx-required": true
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Free-text description of the channel.",
+          "title": "Description"
+        },
+        "excitation_wavelength_in_nm": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Wavelength of the excitation light, in nanometers, such as 488.",
+          "title": "Excitation Wavelength In Nm",
+          "x-ndx-required": true
+        },
+        "emission_wavelength_in_nm": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Wavelength of the emitted light, in nanometers, such as 520.",
+          "title": "Emission Wavelength In Nm",
+          "x-ndx-required": true
+        },
+        "indicator": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the indicator (stain) this channel shows, one of the\n``indicators`` of the ``microscopy.microscopy_experiment_metadata`` record.",
+          "title": "Indicator",
+          "x-ndx-required": true
+        }
+      },
+      "title": "MicroscopyChannel",
+      "type": "object",
+      "x-ndx-type": "MicroscopyChannel"
+    },
+    "PlanarImagingSpace": {
+      "additionalProperties": false,
+      "description": "The flat region of tissue an image shows.",
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The imaging space's name in the NWB file, such as \"slice-3-vta\".",
+          "title": "Name",
+          "x-ndx-required": true
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Free-text description, such as \"Coronal slice 3, 40 um\".",
+          "title": "Description"
+        },
+        "anatomical_target": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The region imaged, such as \"VTA\". Use standard atlas names where you can.",
+          "title": "Anatomical Target",
+          "x-ndx-required": true
+        },
+        "illumination_pattern": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IlluminationPattern"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How the plane was lit and recorded.",
+          "x-ndx-required": true
+        },
+        "fov_center_coordinates": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StereotacticPosition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Where the center of the field of view is in the brain."
+        },
+        "pixel_size_in_um": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                },
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Size of one pixel, in micrometers, as (x, y), such as (0.415, 0.415).",
+          "title": "Pixel Size In Um"
+        },
+        "dimensions_in_pixels": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Image size in pixels, as (x, y), meaning (width, height), such as (512, 512).",
+          "title": "Dimensions In Pixels"
+        }
+      },
+      "title": "PlanarImagingSpace",
+      "type": "object",
+      "x-ndx-type": "PlanarImagingSpace"
+    },
+    "StereotacticPosition": {
+      "additionalProperties": false,
+      "description": "A position in the brain, in stereotactic coordinates.\n\nThe angles describe an approach from an entry point, which matters for a\ndevice or an injection. A field-of-view center usually leaves them out.\nAdded in ``ndx-ophys-devices`` 0.4, so it lives here until\n``metarelay.schemas.devices`` moves to 0.4. It has no ``name``: where it\nis used, NWB fixes the name.",
+      "properties": {
+        "anatomical_target": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The targeted region, such as \"VTA\".",
+          "title": "Anatomical Target",
+          "x-ndx-required": true
+        },
+        "origin": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The origin of the coordinates, such as \"bregma at the skull surface\".",
+          "title": "Origin",
+          "x-ndx-required": true
+        },
+        "orientation": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The axes' directions, such as \"RAS\" (x right, y anterior, z superior).",
+          "title": "Orientation",
+          "x-ndx-required": true
+        },
+        "x_in_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "x coordinate, in millimeters, along the first axis of ``orientation``.",
+          "title": "X In Mm",
+          "x-ndx-required": true
+        },
+        "y_in_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "y coordinate, in millimeters, along the second axis of ``orientation``.",
+          "title": "Y In Mm",
+          "x-ndx-required": true
+        },
+        "z_in_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "z coordinate, in millimeters, along the third axis of ``orientation``.",
+          "title": "Z In Mm",
+          "x-ndx-required": true
+        },
+        "pitch_in_deg": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Tilt of the approach in the plane of the y and z axes (sagittal for\n\"RAS\"), in degrees. + means the target lies toward +y from the entry\npoint. All angles 0 is a vertical approach.",
+          "title": "Pitch In Deg"
+        },
+        "yaw_in_deg": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Rotation of the device around its own long axis, in degrees, for\ndevices that aren't rotationally symmetric. + is counterclockwise seen\nfrom +z.",
+          "title": "Yaw In Deg"
+        },
+        "roll_in_deg": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Tilt of the approach in the plane of the x and z axes (coronal for\n\"RAS\"), in degrees. + means the target lies toward +x from the entry\npoint.",
+          "title": "Roll In Deg"
+        }
+      },
+      "title": "StereotacticPosition",
+      "type": "object",
+      "x-ndx-type": "StereotacticPosition"
+    }
+  },
+  "additionalProperties": false,
+  "description": "What is known about one still 2D image, in one channel.\n\nThe pixels are not here: they are recorded data, and the app that has\nthe image file adds them when it builds NWB. An image with several\nstains in separate channels is one record per channel.",
+  "properties": {
+    "name": {
+      "anyOf": [
+        {
+          "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The image's name in the NWB file, such as \"slice-3-gfap\".",
+      "title": "Name",
+      "x-ndx-required": true
+    },
+    "description": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "What the image shows, such as \"GFAP immunostaining, coronal slice 3\".",
+      "title": "Description",
+      "x-ndx-required": true
+    },
+    "microscopy_rig": {
+      "anyOf": [
+        {
+          "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Name of the rig that took the image, one of the ``microscopy_rigs`` of\nthe ``microscopy.microscopy_experiment_metadata`` record.",
+      "title": "Microscopy Rig",
+      "x-ndx-required": true
+    },
+    "microscopy_channel": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MicroscopyChannel"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The channel the image was taken in.",
+      "x-ndx-required": true
+    },
+    "planar_imaging_space": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PlanarImagingSpace"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The region of tissue the image shows.",
+      "x-ndx-required": true
+    }
+  },
+  "title": "PlanarMicroscopyStaticImage",
+  "type": "object",
+  "x-ndx-type": "PlanarMicroscopyStaticImage"
+}
