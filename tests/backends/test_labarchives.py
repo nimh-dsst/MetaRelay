@@ -14,7 +14,6 @@ from http import HTTPStatus
 from urllib.parse import parse_qsl, urlsplit
 
 import pytest
-import requests
 
 from metarelay import (
     ROOT,
@@ -44,6 +43,8 @@ from metarelay.testing.labarchives_fake import (
 )
 
 pytest.importorskip("labapi")
+
+import requests
 
 from metarelay.backends.labarchives import (
     FILES_PAGE,
