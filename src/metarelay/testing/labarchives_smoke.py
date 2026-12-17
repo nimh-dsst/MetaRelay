@@ -291,7 +291,7 @@ def _marker_kept(session: Session, folder: LogicalPath, record_id: str) -> bool 
     with _labarchives_errors("check the preview marker"):
         _, node = session._walk(folder, create=False)  # type: ignore[attr-defined]
         page = session._records_page(node, create=False)  # type: ignore[attr-defined]
-        _, preview, _ = session._find(page, record_id)  # type: ignore[attr-defined]
+        _, preview, *_ = session._find(page, record_id)  # type: ignore[attr-defined]
     return preview is not None and preview.content.startswith(_marker(record_id))
 
 

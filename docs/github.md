@@ -79,8 +79,14 @@ records/                     the prefix
 ```
 
 `.metarelay.json` lists which files came from `write_file` (so `notes.json`
-isn't mistaken for a record) and each preview's checksum as MetaRelay last
-wrote it. Git can't store an empty folder, so `ensure_container` writes this
+isn't mistaken for a record), and each record's and preview's checksum as
+MetaRelay last wrote them. A record or preview edited on github.com is then a
+`ConflictError` at the next write, even if your code read the record after
+the edit. Writing exactly the edited record is not a conflict; MetaRelay
+records its checksum in the index, in one commit. Records written by
+MetaRelay 0.3 or earlier have no record checksum in the index until their
+next write, so until then an edit to the `.json` file is caught only if your
+receipt is from before it. Git can't store an empty folder, so `ensure_container` writes this
 file into a new folder. If it is deleted, every `.json` file in the folder
 counts as a record again.
 

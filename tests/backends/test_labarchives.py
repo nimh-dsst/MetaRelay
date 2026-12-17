@@ -137,6 +137,10 @@ class TestLabArchivesBackend(BackendConformance):
         eid = session.read_record(path, record_id).receipt.backend_ids["preview_entry_id"]
         self.fake.edit_entry(eid, self.fake.entry_data(eid).replace(old, new))
 
+    def edit_record(self, session, path, record) -> None:
+        receipt = session.read_record(path, record.record_id).receipt
+        replace_by_hand(self.fake, receipt, record)
+
 
 @pytest.fixture
 def session(base_url: str) -> LabArchivesSession:
@@ -313,7 +317,8 @@ def test_holds_records_makes_a_page_that_holds_records_and_files(
     captions = [entry["data"] for entry in fake.entries_on(container.native_id)]
     preview_id = receipt.backend_ids["preview_entry_id"]
     assert captions[1:] == [
-        f"MetaRelay record | fiber-1 | preview {preview_id} | checksum {receipt.preview_checksum}",
+        f"MetaRelay record | fiber-1 | preview {preview_id} | checksum {receipt.preview_checksum} "
+        f"| record {receipt.checksum}",
         "MetaRelay file | trace.csv",
     ]
     assert not any(node.name in {RECORDS_PAGE, FILES_PAGE} for node in fake._nodes.values())
@@ -658,7 +663,7 @@ def test_records_live_on_a_page_in_the_folder(
     assert attachment["part_type"] == "Attachment"
     assert attachment["data"] == (
         f"MetaRelay record | fiber-1 | preview {preview['eid']} "
-        f"| checksum {receipt.preview_checksum}"
+        f"| checksum {receipt.preview_checksum} | record {receipt.checksum}"
     )
     assert receipt.preview_checksum == hashlib.sha256(preview["data"].encode()).hexdigest()
     assert attachment["filename"] == "fiber-1.json"
@@ -1003,9 +1008,38 @@ def test_missing_preview_is_restored(
     # The caption now names the new preview, and the record itself is unchanged.
     attachment = next(e for e in records_page(fake, again) if e["part_type"] == "Attachment")
     assert attachment["data"].endswith(
-        f"| preview {new_preview} | checksum {again.preview_checksum}"
+        f"| preview {new_preview} | checksum {again.preview_checksum} | record {again.checksum}"
     )
     assert again.conflict_token == receipt.conflict_token
+
+
+# The attachment edited by hand (the caption holds the record checksum MetaRelay wrote)
+
+
+def replace_by_hand(fake: FakeLabArchives, receipt, record) -> None:
+    """Upload a new version of the record's attachment, as a person would."""
+    data = record.model_dump_json(indent=2).encode()
+    fake.replace_attachment(receipt.backend_ids["attachment_entry_id"], data)
+
+
+def test_captions_without_the_record_checksum_cant_tell_until_rewritten(
+    session: LabArchivesSession, fake: FakeLabArchives, make_record
+) -> None:
+    receipt = session.write_record(STUDY, make_record(diameter_um=400))
+    attachment_id = receipt.backend_ids["attachment_entry_id"]
+    old_caption = fake.entry_data(attachment_id).rsplit(" | record ", 1)[0]
+    fake.edit_entry(attachment_id, old_caption)  # as an earlier version wrote it
+
+    # As before: a receipt read after the edit can't tell it from MetaRelay's write.
+    replace_by_hand(fake, receipt, make_record(diameter_um=420))
+    from_read = session.read_record(STUDY, "fiber-1").receipt
+    updated = session.write_record(STUDY, make_record(diameter_um=200), prior_receipt=from_read)
+
+    # That write added the record checksum, so the next hand edit is caught.
+    replace_by_hand(fake, updated, make_record(diameter_um=420))
+    from_read = session.read_record(STUDY, "fiber-1").receipt
+    with pytest.raises(ConflictError, match="edited directly at the destination"):
+        session.write_record(STUDY, make_record(diameter_um=300), prior_receipt=from_read)
 
 
 # Finding the preview again (the caption names it)
@@ -1071,7 +1105,7 @@ def test_captions_from_before_they_named_the_preview_still_work(
     attachment = next(e for e in records_page(fake, receipt) if e["eid"] == attachment_id)
     assert attachment["data"] == (
         f"MetaRelay record | fiber-1 | preview {receipt.backend_ids['preview_entry_id']} "
-        f"| checksum {updated.preview_checksum}"
+        f"| checksum {updated.preview_checksum} | record {updated.checksum}"
     )
 
 

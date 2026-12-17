@@ -22,7 +22,9 @@ fixture that returns a fresh, empty session::
 
 If the backend can simulate a person editing the readable preview directly
 (D7), also override ``edit_preview`` and ``replace_in_preview``. Otherwise
-those checks are skipped.
+those checks are skipped. If it can simulate a person editing the record's
+stored JSON directly, also override ``edit_record``; otherwise the
+record-edit checks are skipped.
 
 If the backend can't create top-level containers, set ``base`` to an existing
 container to run the suite inside.
@@ -109,6 +111,22 @@ class BackendConformance:
         as a table value.
         """
         raise NotImplementedError
+
+    def edit_record(self, session: Session, path: LogicalPath, record: Record) -> None:
+        """Replace a stored record's JSON with ``record``, as a person editing it
+        at the destination would (not through MetaRelay).
+
+        Optional. Backends that can't simulate the edit, or that keep the
+        record where a person can't edit it, leave this alone and the
+        record-edit checks are skipped.
+        """
+        raise NotImplementedError
+
+    def _edit_record(self, session: Session, path: LogicalPath, record: Record) -> None:
+        try:
+            self.edit_record(session, path, record)
+        except NotImplementedError:
+            pytest.skip("This backend cannot simulate a record edit.")
 
     @pytest.fixture(autouse=True)
     def _conformance_schema(self) -> None:
@@ -478,6 +496,37 @@ class BackendConformance:
         stored = session.read_record(container, "rec-1")
         assert stored.record.payload["label"] == "v2"
         assert stored.receipt.preview_checksum == forced.preview_checksum
+
+    # The record edited by hand
+
+    def test_record_edit_conflicts_even_after_a_read(
+        self, session: Session, container: LogicalPath, make_record
+    ) -> None:
+        session.write_record(container, make_record(label="v1"))
+        self._edit_record(session, container, make_record(label="hand-label"))
+        # The read's receipt matches the edited record, but MetaRelay didn't
+        # write it, so the caller may not have seen the edit.
+        from_read = session.read_record(container, "rec-1").receipt
+        with pytest.raises(ConflictError, match="edited directly at the destination"):
+            session.write_record(container, make_record(label="v2"), prior_receipt=from_read)
+        assert session.read_record(container, "rec-1").record.payload["label"] == "hand-label"
+        session.write_record(container, make_record(label="v2"), mode=WriteMode.FORCE)
+        assert session.read_record(container, "rec-1").record.payload["label"] == "v2"
+
+    def test_writing_the_edited_record_takes_it_as_written(
+        self, session: Session, container: LogicalPath, make_record
+    ) -> None:
+        session.write_record(container, make_record(label="v1"))
+        self._edit_record(session, container, make_record(label="hand-label"))
+        from_read = session.read_record(container, "rec-1").receipt
+        # Writing exactly the edit changes nothing, and makes it MetaRelay's
+        # own: the next write isn't refused.
+        same = session.write_record(
+            container, make_record(label="hand-label"), prior_receipt=from_read
+        )
+        assert same.conflict_token == from_read.conflict_token
+        session.write_record(container, make_record(label="v2"), prior_receipt=same)
+        assert session.read_record(container, "rec-1").record.payload["label"] == "v2"
 
     # Files
 

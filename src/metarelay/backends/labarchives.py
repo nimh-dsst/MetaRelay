@@ -54,10 +54,12 @@ How a record is stored (plan §3.3)
     Two entries on the records page:
 
     - a JSON **attachment**, ``<record_id>.json``, captioned
-      ``MetaRelay record | <record_id> | preview <entry ID> | checksum <sha256>``.
-      It is the source of truth. Its caption names the preview entry and
-      holds the preview's checksum as LabArchives saved it at MetaRelay's last
-      write, so a receipt from a read still catches a later hand edit (D7);
+      ``MetaRelay record | <record_id> | preview <entry ID> | checksum <sha256>
+      | record <record checksum>``. It is the source of truth. Its caption
+      names the preview entry and holds the preview's checksum as LabArchives
+      saved it at MetaRelay's last write, and the ``record_checksum`` of the
+      record MetaRelay wrote, so a receipt from a read still catches a later
+      hand edit to either (D7);
     - a rich-text **preview** entry: the marker
       ``<!-- metarelay-record:<record_id> -->`` followed by the record
       rendered as HTML tables (``render_preview``).
@@ -148,22 +150,27 @@ def _marker(record_id: str) -> str:
     return f"<!-- metarelay-record:{record_id} -->"
 
 
-def _record_caption(record_id: str, preview_id: str, written_checksum: str) -> str:
-    return f"{RECORD_CAPTION}{record_id} | preview {preview_id} | checksum {written_checksum}"
+def _record_caption(
+    record_id: str, preview_id: str, written_preview: str | None, written_record: str
+) -> str:
+    preview = f" | checksum {written_preview}" if written_preview is not None else ""
+    return f"{RECORD_CAPTION}{record_id} | preview {preview_id}{preview} | record {written_record}"
 
 
-def _caption_parts(caption: str) -> tuple[str, str | None, str | None] | None:
-    """The record ID, preview entry ID, and written preview checksum in a caption.
+def _caption_parts(caption: str) -> tuple[str, str | None, str | None, str | None] | None:
+    """The record ID, preview entry ID, written preview checksum, and written
+    record checksum in a caption.
 
     ``None`` if it isn't a record caption. Captions written by earlier
-    versions have no preview ID or checksum (``None``). Record IDs can't
-    contain spaces, so the `` | `` separator can't be part of one.
+    versions have no preview ID, preview checksum, or record checksum
+    (``None``). Record IDs can't contain spaces, so the `` | `` separator
+    can't be part of one.
     """
     if not caption.startswith(RECORD_CAPTION):
         return None
     record_id, *fields = caption.removeprefix(RECORD_CAPTION).split(" | ")
     values = dict(field.split(" ", 1) for field in fields if " " in field)
-    return record_id, values.get("preview"), values.get("checksum")
+    return record_id, values.get("preview"), values.get("checksum"), values.get("record")
 
 
 class LabArchivesConfig(DestinationConfig):
@@ -602,8 +609,10 @@ class LabArchivesSession:
             known_preview = (
                 prior_receipt.backend_ids.get("preview_entry_id") if prior_receipt else None
             )
-            attachment_entry, preview_entry, written = (
-                self._find(page, record.record_id, known_preview) if page else (None, None, None)
+            attachment_entry, preview_entry, written, written_record = (
+                self._find(page, record.record_id, known_preview)
+                if page
+                else (None, None, None, None)
             )
             remote_checksum = remote_bytes = None
             if attachment_entry is not None:
@@ -618,6 +627,7 @@ class LabArchivesSession:
                     preview_checksum(preview_entry.content) if preview_entry else None
                 ),
                 written_preview_checksum=written,
+                written_checksum=written_record,
                 # LabArchives cleans up stored HTML, so this is best effort.
                 preview_diff=lambda: preview_diff(
                     remote_bytes,
@@ -642,19 +652,25 @@ class LabArchivesSession:
                     preview_entry.content = html
                 written = self._saved_checksum(page, preview_entry.id)
                 data = (record.model_dump_json(indent=2) + "\n").encode()
-                caption = _record_caption(record.record_id, preview_entry.id, written)
+                caption = _record_caption(
+                    record.record_id, preview_entry.id, written, record_checksum(record)
+                )
                 attachment = labapi.Attachment(BytesIO(data), JSON_TYPE, filename, caption)
                 if attachment_entry is not None:
                     attachment_entry.content = attachment
                 else:
                     page.entries.create(labapi.AttachmentEntry, attachment)
-            elif preview_entry is None:
+            elif preview_entry is None or written_record not in {None, remote_checksum}:
                 # Same content: leave it alone, but restore a missing preview
-                # and point the caption at it (the same bytes, re-uploaded).
-                # An edited preview is not touched.
-                preview_entry = page.entries.create(labapi.TextEntry, html)
-                written = self._saved_checksum(page, preview_entry.id)
-                caption = _record_caption(record.record_id, preview_entry.id, written)
+                # and point the caption at it, and take the record as
+                # MetaRelay's own if it was edited to exactly this content
+                # (the same bytes, re-uploaded). An edited preview is not touched.
+                if preview_entry is None:
+                    preview_entry = page.entries.create(labapi.TextEntry, html)
+                    written = self._saved_checksum(page, preview_entry.id)
+                caption = _record_caption(
+                    record.record_id, preview_entry.id, written, remote_checksum
+                )
                 attachment_entry.content = labapi.Attachment(
                     BytesIO(remote_bytes), JSON_TYPE, filename, caption
                 )
@@ -885,14 +901,16 @@ class LabArchivesSession:
 
     def _find(
         self, page: Any, record_id: str, preview_id: str | None = None
-    ) -> tuple[Any | None, Any | None, str | None]:
-        """The record's attachment entry, preview entry, and written checksum.
+    ) -> tuple[Any | None, Any | None, str | None, str | None]:
+        """The record's attachment entry, preview entry, written preview
+        checksum, and written record checksum.
 
         The preview is the text entry the attachment's caption names, then the
         one ``preview_id`` (from a receipt) names, then the one that starts
         with the record's marker; the first of those on the page wins. The
         written checksum is the caption's, when the caption names the preview
-        that was found; otherwise ``None``.
+        that was found; otherwise ``None``. The written record checksum is the
+        caption's, or ``None`` for a caption from an earlier version.
         """
         marker = _marker(record_id)
         attachments, texts, marked = [], {}, []
@@ -900,12 +918,14 @@ class LabArchivesSession:
             if isinstance(entry, labapi.AttachmentEntry):
                 parts = _caption_parts(entry.caption)
                 if parts is not None and parts[0] == record_id:
-                    attachments.append((entry, parts[1], parts[2]))
+                    attachments.append((entry, *parts[1:]))
             elif isinstance(entry, labapi.TextEntry):
                 texts[entry.id] = entry
                 if entry.content.startswith(marker):
                     marked.append(entry)
-        _, named, written = attachments[0] if len(attachments) == 1 else (None, None, None)
+        _, named, written, written_record = (
+            attachments[0] if len(attachments) == 1 else (None, None, None, None)
+        )
         known = next((texts[eid] for eid in (named, preview_id) if eid in texts), None)
         previews = [known] if known is not None else marked
         if len(attachments) > 1 or len(previews) > 1:
@@ -916,7 +936,7 @@ class LabArchivesSession:
         preview = previews[0] if previews else None
         if preview is None or preview.id != named:
             written = None
-        return (attachments[0][0] if attachments else None, preview, written)
+        return (attachments[0][0] if attachments else None, preview, written, written_record)
 
     def _checksum_of(self, data: bytes) -> str:
         """``record_checksum`` of an attachment, or a value that matches nothing."""
@@ -928,7 +948,7 @@ class LabArchivesSession:
     def _read(
         self, path: LogicalPath, notebook: Any, node: Any, page: Any, record_id: str
     ) -> StoredRecord:
-        attachment_entry, preview_entry, written = self._find(page, record_id)
+        attachment_entry, preview_entry, written, _ = self._find(page, record_id)
         if attachment_entry is None:
             raise NotFoundError(f"No record {record_id!r} in {self._describe(path)}.")
         data = _download(attachment_entry)

@@ -27,8 +27,8 @@ Layout (plan §3.3), the same as the local backend::
         ├── implant-M1.json      the record: the source of truth
         ├── implant-M1.md        readable preview, rendered by GitHub
         ├── trace.csv            a file from write_file (size-capped)
-        └── .metarelay.json      which files are records, and each preview's
-                                 checksum as MetaRelay last wrote it (D7)
+        └── .metarelay.json      which files are records, and each record's and
+                                 preview's checksum as MetaRelay last wrote them (D7)
 
     Git can't store an empty folder, so ``ensure_container`` writes
     ``.metarelay.json`` into a new one.
@@ -39,6 +39,9 @@ Conflicts
     are in that commit, and commits the record, preview, and index together
     on top of it. The branch is moved only if it still points at that head
     (a fast forward), so nothing lands on a change MetaRelay didn't see.
+    A record whose content differs from the one MetaRelay last wrote (its
+    ``record_checksum`` in ``.metarelay.json``) was edited by hand, and a
+    write over it is a conflict even with a receipt read after the edit.
 
 Limits
     - GitHub is for metadata. ``write_file`` refuses files larger than
@@ -399,7 +402,12 @@ class _Snapshot:
 
 @dataclass
 class _Index:
-    """``.metarelay.json``: which files are records, and written preview checksums."""
+    """``.metarelay.json``: which files are records, and written record and preview checksums.
+
+    ``records`` maps each record ID to ``{"preview_checksum": ...,
+    "record_checksum": ...}``. Indexes written before MetaRelay kept the
+    record checksum have only the first, until the record's next write.
+    """
 
     records: dict[str, dict[str, str]]
     files: list[str]
@@ -544,16 +552,17 @@ class GitHubSession:
                 if remote_preview is not None
                 else None
             )
+            remote_checksum = self._checksum_of(remote_bytes) if remote_bytes is not None else None
             written_preview = self._written_preview(index, record_id)
+            written_record = self._written_record(index, record_id)
             action = decide_write(  # also rejects an unknown mode
                 mode=mode,
                 local_checksum=record_checksum(record),
-                remote_checksum=self._checksum_of(remote_bytes)
-                if remote_bytes is not None
-                else None,
+                remote_checksum=remote_checksum,
                 prior_receipt=prior_receipt,
                 remote_preview_checksum=remote_preview_sum,
                 written_preview_checksum=written_preview,
+                written_checksum=written_record,
                 preview_diff=lambda: stored_preview_diff(
                     remote_bytes,
                     remote_preview.decode(errors="replace") if remote_preview is not None else None,
@@ -572,6 +581,7 @@ class GitHubSession:
                 if md_entry is None or md_entry.sha != _git_sha(preview):
                     changes[md_path] = preview
                 written_preview = new_preview_sum
+                written_record = record_checksum(record)
             else:
                 # SKIP: the same record is there, so json_entry exists.
                 assert json_entry is not None
@@ -583,8 +593,16 @@ class GitHubSession:
                 if md_entry is None or (stale and remote_preview_sum != new_preview_sum):
                     changes[md_path] = preview
                     written_preview = new_preview_sum
+                # Take the record as MetaRelay's own if it was edited to
+                # exactly this content, so later writes don't conflict. That
+                # changes only the index (an index-only commit). An index
+                # from before MetaRelay kept the checksum is left as it is.
+                if written_record is not None:
+                    written_record = remote_checksum
             if written_preview is not None:
                 remembered = {"preview_checksum": written_preview}
+                if written_record is not None:
+                    remembered["record_checksum"] = written_record
                 if index.sha is None or index.records.get(record_id) != remembered:
                     index.records[record_id] = remembered
                     changes[index_path] = index.to_bytes()
@@ -962,13 +980,28 @@ class GitHubSession:
         return _Index(records=records, files=files, sha=entry.sha)
 
     def _written_preview(self, index: _Index, record_id: str) -> str | None:
-        checksum = index.records.get(record_id, {}).get("preview_checksum")
+        return self._indexed_checksum(
+            index, record_id, "preview_checksum", "compares edits against the preview as it is now"
+        )
+
+    def _written_record(self, index: _Index, record_id: str) -> str | None:
+        return self._indexed_checksum(
+            index,
+            record_id,
+            "record_checksum",
+            "catches a hand edit to the record only with a receipt from before it",
+        )
+
+    def _indexed_checksum(
+        self, index: _Index, record_id: str, key: str, if_deleted: str
+    ) -> str | None:
+        checksum = index.records.get(record_id, {}).get(key)
         if checksum is None:
             return None
         if not isinstance(checksum, str) or not _HEX64.fullmatch(checksum):
             raise ValidationError(
                 f"The index entry for {record_id!r} is damaged. Delete it from "
-                f"{INDEX_FILE}; MetaRelay then compares edits against the preview as it is now."
+                f"{INDEX_FILE}; MetaRelay then {if_deleted}."
             )
         return checksum
 

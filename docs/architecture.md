@@ -112,6 +112,11 @@ receipt = session.write_record(where, record, prior_receipt=prior)
    - `create` mode with a record there: `ConflictError`;
    - content other than the new record's or the one `prior` describes:
      `ConflictError`;
+   - a record that differs from the one MetaRelay last wrote there
+     (`written_checksum`: here `.metarelay/records/<id>`; GitHub keeps it
+     in `.metarelay.json`, LabArchives in the attachment's caption), unless
+     it is the new record's content: `ConflictError`, even when `prior` was
+     read after the edit;
    - a preview edited since `prior`: `ConflictError`;
    - otherwise, skip if the content is already the same, or write.
 
@@ -122,7 +127,9 @@ receipt = session.write_record(where, record, prior_receipt=prior)
    On `ConflictError` nothing is written.
 9. On write, `render_preview(record).markdown` (`core/preview.py`) builds the
    table. The `.json` and `.md` are written atomically, then the folder's
-   `.metarelay/` index, preview checksum, and history line are updated.
+   `.metarelay/` index, preview and record checksums, and history line are
+   updated. On skip, a record edited by hand to exactly the new content gets
+   its record checksum updated, so later writes don't conflict.
 10. `write_record` reads the record back and returns its **`Receipt`**
     (`core/receipt.py`): destination, container, record ID, schema,
     `checksum`, the backend's `conflict_token` (here the SHA-256 of the

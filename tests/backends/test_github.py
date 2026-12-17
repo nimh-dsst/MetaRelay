@@ -82,6 +82,10 @@ class TestGitHubBackend(BackendConformance):
         text = self.fake.files(REPO)[md_path].decode()
         self.fake.put_file(REPO, md_path, text.replace(old, new))
 
+    def edit_record(self, session, path, record) -> None:
+        receipt = session.read_record(path, record.record_id).receipt
+        self.fake.put_file(REPO, receipt.backend_ids["path"], record.model_dump_json(indent=2))
+
 
 @pytest.fixture
 def session(api_url: str):
@@ -337,6 +341,54 @@ def test_create_is_enforced_by_github(
     with pytest.raises(ConflictError, match="already exists"):
         session.write_record(STUDY, make_record(diameter_um=2), mode=WriteMode.CREATE)
     assert session.read_record(STUDY, "fiber-1").record.payload["diameter_um"] != 2
+
+
+def test_taking_an_edited_record_as_written_is_one_commit(
+    session: GitHubSession, fake: FakeGitHub, make_record
+) -> None:
+    session.write_record(STUDY, make_record(diameter_um=400))
+    fake.put_file(
+        REPO, "records/Study/fiber-1.json", make_record(diameter_um=420).model_dump_json()
+    )
+    from_read = session.read_record(STUDY, "fiber-1").receipt
+    commits = fake.repo(REPO).commits
+    before = len(commits)
+    session.write_record(STUDY, make_record(diameter_um=420), prior_receipt=from_read)
+    # The record is left alone. The index takes its checksum, and the stale
+    # preview MetaRelay wrote is refreshed, in the same commit.
+    assert len(commits) == before + 1
+    assert commits[-1].paths == {f"records/Study/{INDEX_FILE}", "records/Study/fiber-1.md"}
+    index = json.loads(fake.files(REPO)[f"records/Study/{INDEX_FILE}"])
+    assert index["records"]["fiber-1"]["record_checksum"] == from_read.checksum
+
+
+def test_an_index_without_record_checksums_cant_tell_until_rewritten(
+    session: GitHubSession, fake: FakeGitHub, make_record
+) -> None:
+    session.write_record(STUDY, make_record(diameter_um=400))
+    git_path = f"records/Study/{INDEX_FILE}"
+    index = json.loads(fake.files(REPO)[git_path])
+    del index["records"]["fiber-1"]["record_checksum"]  # as older MetaRelay wrote it
+    fake.put_file(REPO, git_path, json.dumps(index))
+    fake.put_file(
+        REPO, "records/Study/fiber-1.json", make_record(diameter_um=420).model_dump_json()
+    )
+
+    # As before: an identical write doesn't take the edit as written, and a
+    # receipt taken after the edit can't tell it from MetaRelay's write.
+    from_read = session.read_record(STUDY, "fiber-1").receipt
+    same = session.write_record(STUDY, make_record(diameter_um=420), prior_receipt=from_read)
+    assert "record_checksum" not in json.loads(fake.files(REPO)[git_path])["records"]["fiber-1"]
+    updated = session.write_record(STUDY, make_record(diameter_um=200), prior_receipt=same)
+
+    # That write added the record checksum, so the next hand edit is caught.
+    fake.put_file(
+        REPO, "records/Study/fiber-1.json", make_record(diameter_um=420).model_dump_json()
+    )
+    from_read = session.read_record(STUDY, "fiber-1").receipt
+    assert from_read.conflict_token != updated.conflict_token
+    with pytest.raises(ConflictError, match="edited directly at the destination"):
+        session.write_record(STUDY, make_record(diameter_um=300), prior_receipt=from_read)
 
 
 def test_a_concurrent_index_update_is_retried(

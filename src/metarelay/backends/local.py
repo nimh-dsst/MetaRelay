@@ -10,7 +10,10 @@ conformance suite in CI. Layout under the destination folder::
         ├── trace.csv                a file from write_file
         └── .metarelay/
             ├── index.json           which files here are records; rebuilt if deleted
-            └── history.jsonl        one line per write, appended
+            ├── history.jsonl        one line per write, appended
+            ├── previews/implant-M1  the preview's checksum as MetaRelay last wrote it
+            └── records/implant-M1   the record's and preview's checksums as MetaRelay
+                                     last wrote them
 
 The destination folder's own ``.metarelay/destination.json`` holds an ID made
 on the first write. It identifies the destination: receipts carry it, so
@@ -19,7 +22,10 @@ renamed, or mounted at another path.
 
 The conflict token is the SHA-256 of the record's ``.json`` file, so the
 receipt changes with any edit to the file. Conflicts are decided on the
-record's content, so reformatting the JSON by hand is not a conflict.
+record's content, so reformatting the JSON by hand is not a conflict. A
+record whose content differs from the one MetaRelay last wrote
+(``.metarelay/records/<record_id>``) was edited by hand, and a write over it
+is a conflict even with a receipt read after the edit (D7).
 
 Names are compared ignoring case and Unicode spelling on every OS. A
 container, record ID or file name that matches an existing one only that way
@@ -84,6 +90,14 @@ PREVIEWS_DIR = "previews"
 """``.metarelay/previews/<record_id>`` holds the ``preview_checksum`` of that
 record's preview as MetaRelay last wrote it. One file per record, so two
 writers in the same folder can't lose each other's."""
+RECORDS_DIR = "records"
+"""``.metarelay/records/<record_id>`` holds the ``record_checksum`` of that
+record as MetaRelay last wrote it, then the ``preview_checksum`` written with
+it, so a hand edit to the ``.json`` file is caught even after a read.
+MetaRelay 0.3 updates ``previews/<record_id>`` but not this file, so it is
+ignored once its preview checksum no longer matches ``previews/<record_id>``:
+a 0.3 write is not taken for a hand edit. Records written before MetaRelay
+kept these have none until their next write."""
 INDEX_VERSION = 1
 DESTINATION_FILE = "destination.json"
 """``.metarelay/destination.json`` in the destination folder (not in each
@@ -189,6 +203,25 @@ def _read_optional(path: Path) -> bytes | None:
         return path.read_bytes()
     except FileNotFoundError:
         return None
+
+
+def _stored_checksums(where: Path, count: int, if_deleted: str) -> list[str] | None:
+    """The checksums, one per line, in a ``.metarelay/<kind>/<record_id>`` file."""
+    data = _read_optional(where)
+    if data is None:
+        return None
+    checksums = data.decode(errors="replace").split()
+    if len(checksums) != count or any(
+        len(checksum) != 64 or any(char not in "0123456789abcdef" for char in checksum)
+        for checksum in checksums
+    ):
+        raise ValidationError(f"{where} is damaged. Delete it; {if_deleted}.")
+    return checksums
+
+
+def _store_checksums(where: Path, *checksums: str) -> None:
+    where.parent.mkdir(parents=True, exist_ok=True)
+    _write_atomic(where, "".join(checksum + "\n" for checksum in checksums).encode())
 
 
 def _nfc(name: str) -> str:
@@ -298,6 +331,7 @@ class LocalSession:
             if remote_bytes is not None:
                 remote_checksum = self._checksum_on_disk(remote_bytes)
             written_preview = self._written_preview(folder, record_id)
+            written_record = self._written_record(folder, record_id, written_preview)
             action = decide_write(  # also rejects an unknown mode
                 mode=mode,
                 local_checksum=record_checksum(record),
@@ -309,6 +343,7 @@ class LocalSession:
                     else None
                 ),
                 written_preview_checksum=written_preview,
+                written_checksum=written_record,
                 preview_diff=lambda: stored_preview_diff(
                     remote_bytes,
                     remote_preview.decode(errors="replace") if remote_preview is not None else None,
@@ -332,6 +367,9 @@ class LocalSession:
                 _write_atomic(md_file, preview.encode())
                 self._update_index(folder, records={record_id})
                 self._remember_preview(folder, record_id, preview)
+                self._remember_record(
+                    folder, record_id, record_checksum(record), preview_checksum(preview)
+                )
                 self._append_history(
                     folder,
                     kind="record",
@@ -343,10 +381,17 @@ class LocalSession:
                 )
             else:
                 # Same content: leave it alone, but restore a missing preview
-                # and index entry. An edited preview is not touched.
+                # and index entry, and take the record as MetaRelay's own if
+                # it was edited to exactly this content (or its checksums are
+                # missing or stale). An edited preview is not touched.
                 if remote_preview is None:
                     _write_atomic(md_file, preview.encode())
                     self._remember_preview(folder, record_id, preview)
+                    written_preview = preview_checksum(preview)
+                if written_preview is not None and written_record != record_checksum(record):
+                    self._remember_record(
+                        folder, record_id, record_checksum(record), written_preview
+                    )
                 self._update_index(folder, records={record_id})
 
         return self._read(path, folder, record_id).receipt
@@ -545,22 +590,38 @@ class LocalSession:
         return StoredRecord(record=record, receipt=receipt)
 
     def _written_preview(self, folder: Path, record_id: str) -> str | None:
-        where = folder / META_DIR / PREVIEWS_DIR / record_id
-        data = _read_optional(where)
-        if data is None:
+        checksums = _stored_checksums(
+            folder / META_DIR / PREVIEWS_DIR / record_id,
+            1,
+            "MetaRelay then compares edits against the preview as it is now",
+        )
+        return checksums[0] if checksums else None
+
+    def _written_record(
+        self, folder: Path, record_id: str, written_preview: str | None
+    ) -> str | None:
+        """The record's checksum as MetaRelay last wrote it, or ``None``.
+
+        ``None`` too when the preview checksum stored with it is no longer
+        ``written_preview``: a write that doesn't keep this file (MetaRelay
+        0.3) has changed the record since.
+        """
+        checksums = _stored_checksums(
+            folder / META_DIR / RECORDS_DIR / record_id,
+            2,
+            "MetaRelay then catches a hand edit to the record only with a receipt from before it",
+        )
+        if checksums is None or checksums[1] != written_preview:
             return None
-        checksum = data.decode(errors="replace").strip()
-        if len(checksum) != 64 or any(char not in "0123456789abcdef" for char in checksum):
-            raise ValidationError(
-                f"{where} is damaged. Delete it; MetaRelay then compares edits "
-                "against the preview as it is now."
-            )
-        return checksum
+        return checksums[0]
 
     def _remember_preview(self, folder: Path, record_id: str, preview: str) -> None:
-        previews = folder / META_DIR / PREVIEWS_DIR
-        previews.mkdir(parents=True, exist_ok=True)
-        _write_atomic(previews / record_id, (preview_checksum(preview) + "\n").encode())
+        _store_checksums(folder / META_DIR / PREVIEWS_DIR / record_id, preview_checksum(preview))
+
+    def _remember_record(
+        self, folder: Path, record_id: str, checksum: str, written_preview: str
+    ) -> None:
+        _store_checksums(folder / META_DIR / RECORDS_DIR / record_id, checksum, written_preview)
 
     def _load_destination_id(self) -> str | None:
         where = self.root / META_DIR / DESTINATION_FILE
