@@ -624,6 +624,27 @@ class TestAddFiberPhotometry:
             io.close()
         assert_valid_nwb(path)
 
+    def test_rows_may_share_one_commanded_voltage_series(
+        self, nwbfile: Any, tmp_path: Path
+    ) -> None:
+        # One series can drive every path (ChronoXIV falls back to one).
+        record = with_rows(
+            {"commanded_voltage_series": "commanded-voltage"},
+            {"commanded_voltage_series": "commanded-voltage", "excitation_wavelength_in_nm": 405.0},
+        )
+        add_commanded_voltage(nwbfile, "commanded-voltage")
+        self.add(record, nwbfile)
+        path = tmp_path / "shared_commanded_voltage.nwb"
+        io, read = write_and_read(nwbfile, path)
+        try:
+            column = read.lab_meta_data["fiber_photometry"].fiber_photometry_table[
+                "commanded_voltage_series"
+            ]
+            assert column[0] is column[1] is read.acquisition["commanded-voltage"]
+        finally:
+            io.close()
+        assert_valid_nwb(path)
+
     def test_a_commanded_voltage_series_not_in_the_file_is_refused(self, nwbfile: Any) -> None:
         record = with_rows({"commanded_voltage_series": "commanded-voltage-470"})
         with pytest.raises(
