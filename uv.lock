@@ -719,7 +719,7 @@ wheels = [
 
 [[package]]
 name = "labapi"
-version = "1.2.0"
+version = "1.3.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cryptography" },
@@ -727,9 +727,9 @@ dependencies = [
     { name = "requests" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/47/2b/14059d9ec750f429efe32320d88cc9277ed4973f1cc590c0a1780037996d/labapi-1.2.0.tar.gz", hash = "sha256:280aaafd3aeffd9b18a115bcac245c313f10a10310c3f745e63ea0f5fc48af3f", size = 383912, upload-time = "2026-08-20T03:58:45.415Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f1/9b/3061d1ee86433d6f439898a8b198cf5ec47b44c53fb403a5cb4446cef01d/labapi-1.3.0.tar.gz", hash = "sha256:a8dfc04c537b6a31e27c3a6bc3461d57b9dbf82709900d482c0f977a1b1b8158", size = 652733, upload-time = "2026-11-19T02:28:36.392Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/80/0c/3c23f2f9a5adf5056e9d33b6827e6bf2b5808ff6b6596f60b411f3139844/labapi-1.2.0-py3-none-any.whl", hash = "sha256:2fbfb7507b7e048c58b97d80279de52500e4e353c523c8b05bf156664646f983", size = 62000, upload-time = "2026-08-20T03:58:44.411Z" },
+    { url = "https://files.pythonhosted.org/packages/64/0f/3b88d095dac252a596d2d041cb60c327d97fe6f396b1427cd0c0ebae342a/labapi-1.3.0-py3-none-any.whl", hash = "sha256:3d0d6406a6e088ab6bf409353d6de3ebf2bf4cbda7da0816c55c446687869120", size = 68417, upload-time = "2026-11-19T02:28:35.357Z" },
 ]
 
 [[package]]
@@ -1047,7 +1047,7 @@ docs = [
 requires-dist = [
     { name = "elabapi-python", marker = "extra == 'elabftw'", specifier = ">=6,<7" },
     { name = "httpx", marker = "extra == 'github'", specifier = ">=0.28,<1" },
-    { name = "labapi", marker = "extra == 'labarchives'", specifier = ">=1.2.0,<2" },
+    { name = "labapi", marker = "extra == 'labarchives'", specifier = ">=1.3.0,<2" },
     { name = "metarelay", extras = ["labarchives", "elabftw", "github", "nwb", "testing"], marker = "extra == 'all'" },
     { name = "ndx-fiber-photometry", marker = "extra == 'nwb'", specifier = ">=0.2.4,<0.3" },
     { name = "ndx-ophys-devices", marker = "extra == 'nwb'", specifier = ">=0.3.1,<0.4" },

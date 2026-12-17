@@ -186,10 +186,17 @@ contained bad information"), which is what LabArchives answers for an ID that
 names nothing. It is a general code, so MetaRelay does not read it as "not
 found". MetaRelay finds things by name and raises `NotFoundError` itself.
 
-The backend needs `labapi` 1.2.0 or later. LabArchives puts an error inside
-the API class's root element (`<tree-tools><error>...`), and earlier versions
-don't find the code there, so a bad login would not raise
-`AuthenticationError`.
+A request that got no response says why, never with the signed request URL:
+`Could not reach LabArchives to list 'Lab Notebook/Study' (ConnectionError).`
+For a certificate that couldn't be verified (`SSLError`), usually an HTTPS
+proxy that re-signs traffic, the message adds that `REQUESTS_CA_BUNDLE`
+should name the proxy's certificate bundle.
+
+The backend needs `labapi` 1.3.0 or later. 1.2.0 is the first that finds the
+error LabArchives puts inside the API class's root element
+(`<tree-tools><error>...`), without which a bad login would not raise
+`AuthenticationError`; 1.3.0 reports a request with no response as its own
+`TransportError`, which MetaRelay turns into the message above.
 
 ## Edits made in LabArchives
 

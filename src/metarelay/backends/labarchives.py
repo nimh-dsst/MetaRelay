@@ -251,6 +251,10 @@ def _labarchives_errors(action: str) -> Iterator[None]:
         yield
     except MetaRelayError:
         raise
+    except labapi.TransportError as error:
+        # No response at all (DNS, connect, TLS, proxy, timeout). labapi's
+        # message is "<failure> during request to <path>", without the query.
+        raise BackendUnavailableError(_unreachable(action, str(error).split(" ", 1)[0])) from None
     except labapi.AuthenticationError as error:
         detail = f": {error}" if error.error_code is not None else "."
         raise AuthenticationError(
@@ -265,9 +269,19 @@ def _labarchives_errors(action: str) -> Iterator[None]:
             f"LabArchives sent a response MetaRelay did not understand while trying to {action}."
         ) from None
     except requests.RequestException as error:
-        raise BackendUnavailableError(
-            f"Could not reach LabArchives to {action} ({type(error).__name__})."
-        ) from None
+        raise BackendUnavailableError(_unreachable(action, type(error).__name__)) from None
+
+
+def _unreachable(action: str, failure: str) -> str:
+    """The message for a request to LabArchives that got no response."""
+    message = f"Could not reach LabArchives to {action} ({failure})."
+    if failure == "SSLError":
+        # Most often an HTTPS proxy that re-signs traffic with its own certificate.
+        message += (
+            " The server's certificate could not be verified. Behind an HTTPS "
+            "proxy, set REQUESTS_CA_BUNDLE to the proxy's certificate bundle."
+        )
+    return message
 
 
 def _is_container(node: Any) -> bool:
