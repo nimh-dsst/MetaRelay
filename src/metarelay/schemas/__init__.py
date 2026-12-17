@@ -42,6 +42,7 @@ __all__ = [
 MODULES: tuple[str, ...] = (
     "metarelay.schemas.devices",
     "metarelay.schemas.fiber_photometry",
+    "metarelay.schemas.microscopy",
     "metarelay.schemas.subject",
 )
 """MetaRelay's schema modules, each exporting ``SCHEMAS``."""

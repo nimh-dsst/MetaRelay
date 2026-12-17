@@ -1,10 +1,11 @@
 # ADR 0005: Target format for the planar immunostaining MVP
 
-- **Status:** Proposed 2026-12-17. Waits on DANDI and on DSST's field list.
+- **Status:** Proposed 2026-12-17. The models are built; the builder waits
+  on DANDI and on the `ndx-ophys-devices` 0.4 move.
 - **Issue:** [#11](https://github.com/nimh-dsst/MetaRelay/issues/11),
   microscopy schemas for the planar immunostaining MVP (plan §3.4, D4).
 - **Asked upstream:** [dandi/helpdesk#213](https://github.com/dandi/helpdesk/discussions/213),
-  posted 2026-11-03. No reply as of 2026-12-17.
+  posted by Josh Lawrimore (DSST) 2026-11-03. No reply as of 2026-12-17.
 - **Tested against:** a throwaway environment with `ndx-microscopy` 0.4.0,
   `ndx-ophys-devices` 0.4.0, `pynwb` 4.2.0, `hdmf` 6.3.0, and
   `nwbinspector` 0.7.2. Not MetaRelay code. The script is in the appendix.
@@ -166,29 +167,52 @@ Questions for DSST and the lab:
 
 ## Proposed decision
 
-1. **Wait for DANDI before building schemas.** Ask DSST to follow up on
-   dandi/helpdesk#213 with the two concrete questions: can one dandiset hold
-   NWB fiber photometry and BIDS microscopy, and if not, is
-   `PlanarMicroscopyStaticImage` acceptable for immunostaining?
-2. **If DANDI accepts NWB, use option A,** with MetaRelay extension fields
+Most of the work is the same for NWB and BIDS: the models of what a lab
+records about each image. Only the last step, writing a file, depends on
+the answer. So:
+
+1. **Build the models now, without a builder.** `metarelay.schemas.microscopy`
+   maps onto `ndx-microscopy` 0.4.0 names, with examples and JSON Schema,
+   and no `to_nwb`. Records name devices by NWB name, as fiber photometry
+   does, so the models don't depend on the installed `ndx-ophys-devices`.
+   The field list is a draft until DSST agrees on it.
+2. **Ask DSST to follow up on dandi/helpdesk#213** with two concrete
+   questions: can one dandiset hold NWB fiber photometry and BIDS
+   microscopy, and if not, is `PlanarMicroscopyStaticImage` acceptable for
+   immunostaining?
+3. **Ask CatalystNeuro** whether an `ndx-fiber-photometry` release on
+   `ndx-ophys-devices` 0.4 is planned.
+4. **Move the shared devices to `ndx-ophys-devices` 0.4 as its own issue
+   and PR,** after that release and after Chronoxiv's move onto MetaRelay's
+   models (chronoxiv#113) merges, since that PR builds on the device fields
+   that change. MetaRelay first, then Chronoxiv.
+5. **Then add the last step.** If DANDI accepts NWB: `to_nwb` and a test
+   that writes and reads back an NWB file, with MetaRelay extension fields
    for antibodies, fixation, and slice thickness where the lab needs them.
-   Start after `ndx-fiber-photometry` releases on `ndx-ophys-devices` 0.4,
-   and move the shared devices to 0.4 first, as its own issue and PR.
-3. **If DANDI requires BIDS, use option B,** and revise #11's acceptance
-   criteria and chronoxiv#72 (NWB export) with DSST. The Pydantic models
-   stay; the field names follow BIDS, and `to_nwb` becomes `to_bids`.
-4. **Either way, DSST agrees on the field list** above, trimmed or extended,
-   before schema work starts, and records it in #11 or here.
+   If DANDI requires BIDS: revise #11's acceptance criteria and chronoxiv#72
+   with DSST, rename fields to follow BIDS where they differ, and write a
+   `to_bids` builder instead.
+
+If DANDI says NWB before the release, `ndx-fiber-photometry` 0.2.4 works
+with `ndx-ophys-devices` 0.4 in practice: a forced install wrote, read back,
+and validated a fiber photometry table. A `uv` override
+(`override-dependencies = ["ndx-ophys-devices>=0.4,<0.5"]`) could bridge
+the gap. It only applies to projects installed with `uv` (MetaRelay's dev
+environment, CI, and Chronoxiv), not to `pip install metarelay[nwb]`.
 
 ## Consequences
 
-- #11 stays blocked on three things: DANDI's answer, DSST's field list, and
-  (for option A) an `ndx-fiber-photometry` release.
-- Moving the shared devices to `ndx-ophys-devices` 0.4 is needed for option
-  A and will be needed for fiber photometry anyway once its next release
-  lands. It can be planned now as its own issue.
-- Goal 2's microscopy forms (chronoxiv#71) and export (chronoxiv#72) wait
-  on #11.
+- The models unblock Chronoxiv's microscopy forms (chronoxiv#71) and let
+  #12 round-trip microscopy records through every backend. Neither needs a
+  builder. Both follow the draft field list, so they change if DSST changes
+  it.
+- Microscopy NWB export (chronoxiv#72) and #11's `to_nwb` criterion wait on
+  DANDI's answer and the `ndx-ophys-devices` 0.4 move.
+- The 0.4 move changes released records (`devices.optical_fiber`,
+  `devices.photodetector`, `devices.optical_lens`, and
+  `fiber_photometry.fiber_photometry`): each needs a new schema version and
+  a migration. MetaRelay 0.2.0 and 0.3.0 shipped them, so records outside
+  this project may exist.
 
 ## Appendix: the spike
 
@@ -201,6 +225,7 @@ spike/bin/python spike.py && spike/bin/nwbinspector spike.nwb
 
 ```python
 """Spike: can ndx-microscopy 0.4 hold a planar immunostaining image? Not repo code."""
+
 from datetime import datetime, timezone
 
 import ndx_microscopy as m
@@ -217,7 +242,10 @@ objective_model = dev.ObjectiveLensModel(
     name="Plan-Apochromat 20x 0.8", manufacturer="Zeiss", numerical_aperture=0.8, magnification=20.0
 )
 laser_model = dev.ExcitationSourceModel(
-    name="Diode 488", manufacturer="Zeiss", source_type="Solid-State Laser", excitation_mode="one-photon"
+    name="Diode 488",
+    manufacturer="Zeiss",
+    source_type="Solid-State Laser",
+    excitation_mode="one-photon",
 )
 for model in (scope_model, objective_model, laser_model):
     f.add_device_model(model)
@@ -228,32 +256,49 @@ for device in (scope, objective, laser):
     f.add_device(device)
 
 rig = m.MicroscopyRig(
-    name="confocal-rig", description="Confocal for slice imaging",
-    microscope=scope, excitation_source=laser, objective_lens=objective,
+    name="confocal-rig",
+    description="Confocal for slice imaging",
+    microscope=scope,
+    excitation_source=laser,
+    objective_lens=objective,
 )
 # No antibody fields exist, so the antibodies and dilutions go in label and description.
 stain = dev.Indicator(
-    name="gfap-af488", label="anti-GFAP + Alexa Fluor 488",
+    name="gfap-af488",
+    label="anti-GFAP + Alexa Fluor 488",
     description="Primary: rabbit anti-GFAP 1:1000; secondary: goat anti-rabbit AF488 1:500",
 )
 channel = m.MicroscopyChannel(
-    name="green", excitation_wavelength_in_nm=488.0, emission_wavelength_in_nm=520.0, indicator=stain
+    name="green",
+    excitation_wavelength_in_nm=488.0,
+    emission_wavelength_in_nm=520.0,
+    indicator=stain,
 )
 f.add_lab_meta_data(m.MicroscopyExperimentMetadata(microscopy_rigs=[rig], indicators=[stain]))
 
 space = m.PlanarImagingSpace(
-    name="slice-3-vta", anatomical_target="VTA",
+    name="slice-3-vta",
+    anatomical_target="VTA",
     illumination_pattern=m.PlaneAcquisition(name="plane", description="single optical section"),
     # NWB requires this exact name.
     fov_center_coordinates=dev.StereotacticPosition(
-        name="fov_center_coordinates", anatomical_target="VTA", origin="bregma",
-        orientation="RAS", x_in_mm=0.5, y_in_mm=-3.1, z_in_mm=-4.4,
+        name="fov_center_coordinates",
+        anatomical_target="VTA",
+        origin="bregma",
+        orientation="RAS",
+        x_in_mm=0.5,
+        y_in_mm=-3.1,
+        z_in_mm=-4.4,
     ),
-    pixel_size_in_um=[0.415, 0.415], dimensions_in_pixels=[512, 512],
+    pixel_size_in_um=[0.415, 0.415],
+    dimensions_in_pixels=[512, 512],
 )
 image = m.PlanarMicroscopyStaticImage(
-    name="slice-3-gfap", description="GFAP immunostaining, coronal slice 3",
-    microscopy_channel=channel, microscopy_rig=rig, planar_imaging_space=space,
+    name="slice-3-gfap",
+    description="GFAP immunostaining, coronal slice 3",
+    microscopy_channel=channel,
+    microscopy_rig=rig,
+    planar_imaging_space=space,
     data=np.random.default_rng(0).integers(0, 4096, (512, 512), dtype=np.uint16),
 )
 f.add_acquisition(image)

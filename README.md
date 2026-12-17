@@ -16,9 +16,9 @@ Backends:
 > ([`ndx-ophys-devices`](https://github.com/catalystneuro/ndx-ophys-devices)),
 > fiber photometry
 > ([`ndx-fiber-photometry`](https://github.com/catalystneuro/ndx-fiber-photometry)),
-> and the NWB subject. Schemas for
-> [`ndx-microscopy`](https://github.com/catalystneuro/ndx-microscopy) are
-> planned. Until then, you register your own.
+> the NWB subject, and planar immunostaining microscopy
+> ([`ndx-microscopy`](https://github.com/catalystneuro/ndx-microscopy), no
+> NWB builder yet). Register your own schemas for anything else.
 
 ## Install
 

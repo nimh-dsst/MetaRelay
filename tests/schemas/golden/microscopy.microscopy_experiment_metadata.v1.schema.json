@@ -1,0 +1,588 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "x-metarelay": {
+    "schema_id": "microscopy.microscopy_experiment_metadata",
+    "schema_version": 1
+  },
+  "$defs": {
+    "Indicator": {
+      "additionalProperties": false,
+      "description": "An indicator, such as GCaMP, and the injection that delivered it.",
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The indicator's name in the NWB file.",
+          "title": "Name",
+          "x-ndx-required": true
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The indicator's standard notation, such as \"GCaMP6f\".",
+          "title": "Label",
+          "x-ndx-required": true
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Free-text description of the indicator.",
+          "title": "Description"
+        },
+        "manufacturer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Manufacturer of the indicator.",
+          "title": "Manufacturer"
+        },
+        "viral_vector_injection": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ViralVectorInjection"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The injection that delivered the indicator, if any."
+        }
+      },
+      "title": "Indicator",
+      "type": "object",
+      "x-ndx-type": "Indicator"
+    },
+    "MicroscopyRig": {
+      "additionalProperties": false,
+      "description": "The microscope and the optical devices used with it to take an image.\n\nEach device is named by its name in the NWB file. The microscope is a\n``microscopy.microscope`` record; the others are ``devices.*`` records.\nThe objective lens is an ``ObjectiveLens`` in ``ndx-ophys-devices`` 0.4,\nwhich has no record yet: ``devices.optical_lens`` maps onto 0.3.1's\n``OpticalLens``.",
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The rig's name in the NWB file, such as \"confocal-rig\".",
+          "title": "Name",
+          "x-ndx-required": true
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the rig is, such as \"Confocal for slice imaging\".",
+          "title": "Description",
+          "x-ndx-required": true
+        },
+        "microscope": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the microscope (a ``Microscope`` device).",
+          "title": "Microscope",
+          "x-ndx-required": true
+        },
+        "excitation_source": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the excitation source (an ``ExcitationSource`` device, or a pulsed one).",
+          "title": "Excitation Source"
+        },
+        "excitation_filter": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the excitation filter (an ``OpticalFilter`` device, band or edge).",
+          "title": "Excitation Filter"
+        },
+        "dichroic_mirror": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the dichroic mirror (a ``DichroicMirror`` device).",
+          "title": "Dichroic Mirror"
+        },
+        "photodetector": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the photodetector (a ``Photodetector`` device).",
+          "title": "Photodetector"
+        },
+        "emission_filter": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the emission filter (an ``OpticalFilter`` device, band or edge).",
+          "title": "Emission Filter"
+        },
+        "objective_lens": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the objective lens (an ``ObjectiveLens`` device).",
+          "title": "Objective Lens"
+        }
+      },
+      "title": "MicroscopyRig",
+      "type": "object",
+      "x-ndx-type": "MicroscopyRig"
+    },
+    "ViralVector": {
+      "additionalProperties": false,
+      "description": "A viral vector that delivers an indicator or effector.\n\nA titer that is not known is recorded as a null ``titer_in_vg_per_ml``\nwith a ``titer_unknown_reason``. NDX requires a titer, so NWB gets NaN,\nand the reason is added to the description.",
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The vector's name in the NWB file.",
+          "title": "Name",
+          "x-ndx-required": true
+        },
+        "construct_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the construct, such as \"AAV-EF1a-DIO-hChR2(H134R)-EYFP\".",
+          "title": "Construct Name",
+          "x-ndx-required": true
+        },
+        "manufacturer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Manufacturer of the vector.",
+          "title": "Manufacturer",
+          "x-ndx-required": true
+        },
+        "titer_in_vg_per_ml": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Titer, in viral genomes per milliliter, such as 1e12. Leave it null\nand give ``titer_unknown_reason`` when the titer is not known.",
+          "title": "Titer In Vg Per Ml",
+          "x-ndx-required": true
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Free-text description of the vector.",
+          "title": "Description"
+        },
+        "titer_unknown_reason": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Why the titer is not known. A MetaRelay field, not in NDX: give it only\nwith a null titer. NWB gets a NaN titer and this reason in the description.",
+          "title": "Titer Unknown Reason",
+          "x-metarelay-extension": true
+        }
+      },
+      "title": "ViralVector",
+      "type": "object",
+      "x-ndx-type": "ViralVector"
+    },
+    "ViralVectorInjection": {
+      "additionalProperties": false,
+      "description": "One injection of a viral vector, into one hemisphere.",
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The injection's name in the NWB file.",
+          "title": "Name",
+          "x-ndx-required": true
+        },
+        "location": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the targeted location.",
+          "title": "Location",
+          "x-ndx-required": true
+        },
+        "hemisphere": {
+          "anyOf": [
+            {
+              "enum": [
+                "left",
+                "right"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Hemisphere of the target. Describe a bilateral injection as two injections.",
+          "title": "Hemisphere",
+          "x-ndx-required": true
+        },
+        "reference": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Reference point of the coordinates, such as \"Bregma at the cortical surface\".",
+          "title": "Reference",
+          "x-ndx-required": true
+        },
+        "ap_in_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Anteroposterior coordinate, in millimeters. + is anterior.",
+          "title": "Ap In Mm",
+          "x-ndx-required": true
+        },
+        "ml_in_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Mediolateral coordinate, in millimeters. + is right.",
+          "title": "Ml In Mm",
+          "x-ndx-required": true
+        },
+        "dv_in_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Dorsoventral coordinate, in millimeters. + is dorsal.",
+          "title": "Dv In Mm",
+          "x-ndx-required": true
+        },
+        "volume_in_uL": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Injected volume, in microliters, such as 0.45.",
+          "title": "Volume In Ul",
+          "x-ndx-required": true
+        },
+        "viral_vector": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ViralVector"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The vector injected.",
+          "x-ndx-required": true
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Free-text description of the injection.",
+          "title": "Description"
+        },
+        "pitch_in_deg": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Pitch of the injection, in degrees (+ turns the nose up).",
+          "title": "Pitch In Deg"
+        },
+        "yaw_in_deg": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Yaw of the injection, in degrees (+ turns the nose right).",
+          "title": "Yaw In Deg"
+        },
+        "roll_in_deg": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Roll of the injection, in degrees (+ turns the right side down).",
+          "title": "Roll In Deg"
+        },
+        "stereotactic_rotation_in_deg": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Stereotactic rotation, in degrees.",
+          "title": "Stereotactic Rotation In Deg"
+        },
+        "stereotactic_tilt_in_deg": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Stereotactic tilt, in degrees.",
+          "title": "Stereotactic Tilt In Deg"
+        },
+        "injection_date": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Date of the injection. NWB stores it as ISO 8601 text.",
+          "title": "Injection Date"
+        }
+      },
+      "title": "ViralVectorInjection",
+      "type": "object",
+      "x-ndx-type": "ViralVectorInjection"
+    }
+  },
+  "additionalProperties": false,
+  "description": "The rigs and indicators that images refer to.\n\nNWB stores it in ``NWBFile.lab_meta_data`` under the fixed name\n``microscopy_experiment_metadata``, so it has no ``name``. For\nimmunostaining, each indicator is a stain: its ``label`` names the\nantibody or dye, such as \"anti-GFAP + Alexa Fluor 488\". NWB's\n``viral_vectors`` and ``viral_vector_injections`` are not fields: they\ncome from the indicators' injections, as in fiber photometry.",
+  "properties": {
+    "microscopy_rigs": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/MicroscopyRig"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The rigs. Images name theirs.",
+      "title": "Microscopy Rigs"
+    },
+    "indicators": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/Indicator"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The indicators, such as stains or fluorescent proteins. Image channels\nname theirs.",
+      "title": "Indicators"
+    }
+  },
+  "title": "MicroscopyExperimentMetadata",
+  "type": "object",
+  "x-ndx-type": "MicroscopyExperimentMetadata"
+}
