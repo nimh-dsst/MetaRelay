@@ -137,14 +137,16 @@ Where these models differ from the extension:
 - NWB's `fiber_photometry_viruses` and `fiber_photometry_virus_injections`
   are not fields. They come from the indicators' links, so an injection or
   vector no indicator links to isn't written.
-- The table has no `commanded_voltage_series` column, and there is no
-  `FiberPhotometryResponseSeries` or `CommandedVoltageSeries` model: those
-  are recorded data, not metadata.
+- There is no `FiberPhotometryResponseSeries` or `CommandedVoltageSeries`
+  model: those are recorded data, not metadata. A row's
+  `commanded_voltage_series` names the series instead. The builder finds it
+  in `NWBFile.acquisition`, so add the series before the record, and it
+  refuses a name that isn't there or isn't a `CommandedVoltageSeries`.
 - The model refuses a record NWB could never be built from, though it is
   only partly filled in: a row whose `indicator` isn't one of the record's
   indicators (checked once both are given and every indicator has a name),
-  and optional columns (`coordinates`, `notes`, a filter, or the dichroic
-  mirror) set in some rows but not others, since NWB needs each in every
+  and optional columns (`coordinates`, `notes`, a filter, the dichroic
+  mirror, or the commanded voltage series) set in some rows but not others, since NWB needs each in every
   row or in none. Rows still missing a field NWB requires are left out of
   that comparison, so a row can be saved while it is filled in. Each
   problem is in `ValidationError.details` at its row and column.

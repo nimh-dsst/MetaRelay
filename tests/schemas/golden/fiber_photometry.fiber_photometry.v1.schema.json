@@ -62,7 +62,7 @@
     },
     "FiberPhotometryTableRow": {
       "additionalProperties": false,
-      "description": "One row of the ``FiberPhotometryTable``: one fiber and one light path.\n\nThe fields are the table's columns. A row names each device by its name\nin the NWB file; the builder finds it in ``NWBFile.devices``, so add the\ndevice records first. NWB needs every row to set the same optional\ncolumns: set a filter, a dichroic mirror, ``coordinates``, or ``notes``\nin all rows or in none.",
+      "description": "One row of the ``FiberPhotometryTable``: one fiber and one light path.\n\nThe fields are the table's columns. A row names each device by its name\nin the NWB file; the builder finds it in ``NWBFile.devices``, so add the\ndevice records first. A row names its commanded voltage series the same\nway; the builder finds it in ``NWBFile.acquisition``. NWB needs every\nrow to set the same optional columns: set a filter, a dichroic mirror,\na commanded voltage series, ``coordinates``, or ``notes`` in all rows or\nin none.",
       "properties": {
         "location": {
           "anyOf": [
@@ -235,6 +235,20 @@
           "default": null,
           "description": "Name of the emission filter (an ``OpticalFilter`` device, band or edge).",
           "title": "Emission Filter"
+        },
+        "commanded_voltage_series": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[^/:\\x00.][^/:\\x00]*|\\.[^/:\\x00.][^/:\\x00]*|\\.\\.[^/:\\x00]+)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the ``CommandedVoltageSeries`` that drove the excitation source\non this path, in ``NWBFile.acquisition``. The series is recorded data, so\nthe record names it and the app that recorded it adds it to the file.",
+          "title": "Commanded Voltage Series"
         },
         "notes": {
           "anyOf": [

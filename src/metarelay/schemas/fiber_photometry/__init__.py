@@ -21,8 +21,10 @@ Records and nested models:
   one of the record's ``fiber_photometry_indicators``.
 
 Two parts of ``ndx-fiber-photometry`` are left out: the response series and
-the commanded voltage series are recorded data, not metadata, so the
-table has no ``commanded_voltage_series`` column here.
+the commanded voltage series are recorded data, not metadata, so there are
+no models for them. A row can still name its commanded voltage series
+(``commanded_voltage_series``), which the builder finds in
+``NWBFile.acquisition``.
 """
 
 from __future__ import annotations
@@ -49,6 +51,7 @@ NDX_FIBER_PHOTOMETRY = NdxTarget("ndx-fiber-photometry", "0.2.4")
 """The extension and version the models here map onto."""
 
 DeviceName = Annotated[str, Field(pattern=NWB_NAME_PATTERN)]
+SeriesName = Annotated[str, Field(pattern=NWB_NAME_PATTERN)]
 
 OPTIONAL_COLUMNS = (
     "coordinates",
@@ -56,6 +59,7 @@ OPTIONAL_COLUMNS = (
     "dichroic_mirror",
     "excitation_filter",
     "emission_filter",
+    "commanded_voltage_series",
 )
 """The table's optional columns. NWB needs each in every row or in none."""
 
@@ -75,9 +79,11 @@ class FiberPhotometryTableRow(NdxModel):
 
     The fields are the table's columns. A row names each device by its name
     in the NWB file; the builder finds it in ``NWBFile.devices``, so add the
-    device records first. NWB needs every row to set the same optional
-    columns: set a filter, a dichroic mirror, ``coordinates``, or ``notes``
-    in all rows or in none.
+    device records first. A row names its commanded voltage series the same
+    way; the builder finds it in ``NWBFile.acquisition``. NWB needs every
+    row to set the same optional columns: set a filter, a dichroic mirror,
+    a commanded voltage series, ``coordinates``, or ``notes`` in all rows or
+    in none.
     """
 
     # Not ndx_type: a row is not an NWB object of its own. Its JSON Schema
@@ -107,6 +113,10 @@ class FiberPhotometryTableRow(NdxModel):
     """Name of the excitation filter (an ``OpticalFilter`` device, band or edge)."""
     emission_filter: DeviceName | None = None
     """Name of the emission filter (an ``OpticalFilter`` device, band or edge)."""
+    commanded_voltage_series: SeriesName | None = None
+    """Name of the ``CommandedVoltageSeries`` that drove the excitation source
+    on this path, in ``NWBFile.acquisition``. The series is recorded data, so
+    the record names it and the app that recorded it adds it to the file."""
     notes: str | None = None
     """Free-text notes about this fiber and path."""
 
