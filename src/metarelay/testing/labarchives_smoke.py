@@ -309,6 +309,11 @@ def _probe_missing_folder(session: Session, notebook_id: str | None, say) -> Non
         user.api_get("tree_tools/get_tree_level", nbid=notebook_id, parent_tree_id=MISSING_TREE_ID)
     except labapi.AuthenticationError:
         raise SmokeFailure("LabArchives rejected the credentials during the probe.") from None
+    except labapi.TransportError as error:
+        # No response at all; a subclass of ApiError, so it must come first.
+        # labapi's message is "<failure> during request to <path>".
+        failure = str(error).split(" ", 1)[0]
+        raise SmokeFailure(f"The missing-folder probe failed ({failure}).") from None
     except labapi.ApiError as error:
         say(f"info LabArchives answers a missing folder with error code {error.error_code}")
     except (labapi.LabArchivesError, requests.RequestException) as error:

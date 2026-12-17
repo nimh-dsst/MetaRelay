@@ -208,6 +208,22 @@ def test_probe_network_failure_is_a_short_error_without_the_signature(
     assert "SECRET" not in err
 
 
+def test_probe_with_no_response_fails_instead_of_logging_an_error_code(
+    base_url: str, monkeypatch, capsys
+) -> None:
+    import labapi
+
+    def fail(self, *args, **kwargs):
+        # labapi 1.3 raises TransportError, an ApiError with no error code.
+        raise labapi.TransportError("ConnectionError during request to tree_tools/get_tree_level")
+
+    monkeypatch.setattr(labapi.User, "api_get", fail)
+    assert run_smoke(base_url) == 1
+    captured = capsys.readouterr()
+    assert "probe failed (ConnectionError)" in captured.err
+    assert "error code None" not in captured.out + captured.err
+
+
 def test_marker_check_network_failure_leaks_no_signature() -> None:
     import requests
 
