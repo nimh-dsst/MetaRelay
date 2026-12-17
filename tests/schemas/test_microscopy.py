@@ -80,9 +80,18 @@ class TestExperimentMetadata:
     @pytest.mark.parametrize("field", ["microscopy_rigs", "indicators"])
     def test_names_are_unique(self, field: str) -> None:
         first = METADATA_EXAMPLE[field][0]
-        with pytest.raises(ValidationError, match=rf"names in {field} must be unique"):
+        with pytest.raises(ValidationError, match=r"names must all be different.*repeat"):
             MicroscopyExperimentMetadata.model_validate(
                 {**METADATA_EXAMPLE, field: [first, {"name": first["name"]}]}
+            )
+
+    def test_a_rig_and_an_indicator_cant_share_a_name(self) -> None:
+        # NWB keeps both in one group: a file with both named "x" fails to write.
+        rig = {**METADATA_EXAMPLE["microscopy_rigs"][0], "name": "x"}
+        indicator = {**METADATA_EXAMPLE["indicators"][0], "name": "x"}
+        with pytest.raises(ValidationError, match=r"\['x'\] repeat"):
+            MicroscopyExperimentMetadata.model_validate(
+                {"microscopy_rigs": [rig], "indicators": [indicator]}
             )
 
     @pytest.mark.parametrize("name", ["confocal/1", "."])
@@ -142,6 +151,25 @@ class TestImage:
     ) -> None:
         with pytest.raises(ValidationError):
             PlanarMicroscopyStaticImage.model_validate(imaging_space(**changes))
+
+    @pytest.mark.parametrize("field", ["microscopy_channel", "planar_imaging_space"])
+    @pytest.mark.parametrize("name", ["data", "microscopy_rig"])
+    def test_the_channel_and_space_cant_take_the_image_s_own_names(
+        self, field: str, name: str
+    ) -> None:
+        # NWB fails to write an image whose channel or imaging space is named
+        # like its pixels ("data") or its rig link.
+        child = {**IMAGE_EXAMPLE[field], "name": name}
+        with pytest.raises(ValidationError, match=rf"{field} can't be named '{name}'"):
+            PlanarMicroscopyStaticImage.model_validate(image(**{field: child}))
+
+    def test_the_channel_and_space_need_different_names(self) -> None:
+        channel = {**IMAGE_EXAMPLE["microscopy_channel"], "name": "slice"}
+        space = {**IMAGE_EXAMPLE["planar_imaging_space"], "name": "slice"}
+        with pytest.raises(ValidationError, match="need different names"):
+            PlanarMicroscopyStaticImage.model_validate(
+                image(microscopy_channel=channel, planar_imaging_space=space)
+            )
 
     def test_has_no_field_for_the_pixels(self) -> None:
         # The pixels are recorded data. The app adds them when it builds NWB.

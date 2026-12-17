@@ -197,6 +197,10 @@ Where these models differ from the extension:
 - `StereotacticPosition` is new in `ndx-ophys-devices` 0.4. It lives in the
   microscopy module until the shared devices move to 0.4.
 - A rig's `optical_path_scheme` (an image of the light path) is left out.
+- The models refuse names NWB couldn't write. Rigs and indicators share
+  one group, so no rig and indicator can share a name. An image's channel
+  and imaging space need different names, and neither can be `data` or
+  `microscopy_rig`, which the image uses itself.
 - The field list is a draft until DSST agrees on it with the lab (D4).
 
 ### The subject

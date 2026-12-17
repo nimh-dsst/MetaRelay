@@ -154,14 +154,14 @@ class MicroscopyExperimentMetadata(NdxModel):
 
     @model_validator(mode="after")
     def _names_are_unique(self) -> MicroscopyExperimentMetadata:
-        for field, items in (
-            ("microscopy_rigs", self.microscopy_rigs),
-            ("indicators", self.indicators),
-        ):
-            names = [each.name for each in items or () if each.name]
-            repeated = sorted({name for name in names if names.count(name) > 1})
-            if repeated:
-                raise ValueError(f"names in {field} must be unique, but {repeated} repeat")
+        # NWB keeps the rigs and the indicators side by side in one group, so
+        # a rig and an indicator can't share a name either.
+        names = [each.name for each in [*(self.microscopy_rigs or ()), *(self.indicators or ())]]
+        repeated = sorted({name for name in names if name and names.count(name) > 1})
+        if repeated:
+            raise ValueError(
+                f"rig and indicator names must all be different, but {repeated} repeat"
+            )
         return self
 
 
@@ -275,6 +275,32 @@ class PlanarMicroscopyStaticImage(NdxModel):
     """The channel the image was taken in."""
     planar_imaging_space: PlanarImagingSpace | None = ndx_required()
     """The region of tissue the image shows."""
+
+    @model_validator(mode="after")
+    def _channel_and_space_names_fit_in_the_image(self) -> PlanarMicroscopyStaticImage:
+        # NWB keeps the channel and the imaging space inside the image, next
+        # to its "data" and its "microscopy_rig" link, so all four need
+        # different names.
+        children = {
+            "microscopy_channel": self.microscopy_channel,
+            "planar_imaging_space": self.planar_imaging_space,
+        }
+        names = {field: child.name for field, child in children.items() if child and child.name}
+        for field, name in names.items():
+            if name in _IMAGE_CHILDREN:
+                raise ValueError(
+                    f"{field} can't be named {name!r}: the image keeps that name for its own {name}"
+                )
+        if len(names) == 2 and len(set(names.values())) == 1:
+            raise ValueError(
+                "microscopy_channel and planar_imaging_space need different names, "
+                f"but both are {names['microscopy_channel']!r}"
+            )
+        return self
+
+
+_IMAGE_CHILDREN = frozenset({"data", "microscopy_rig"})
+"""The fixed names inside an NWB image that a channel or imaging space can't take."""
 
 
 # -- Records --------------------------------------------------------------------
