@@ -189,8 +189,10 @@ There is no `to_nwb` builder yet, for two reasons that
 Where these models differ from the extension:
 
 - `MicroscopyExperimentMetadata` has no `viral_vectors` or
-  `viral_vector_injections`. As in fiber photometry, they come from the
-  indicators.
+  `viral_vector_injections`, and its indicators can't have a
+  `viral_vector_injection` yet. The shared `ViralVectorInjection` has the
+  `ndx-ophys-devices` 0.3.1 shape, which `ndx-microscopy` 0.4.0 can't take,
+  and immunostaining doesn't use one.
 - The illumination pattern is always the general `IlluminationPattern`.
   The specific patterns (`PlaneAcquisition`, `LineScan`,
   `RandomAccessScan`) are for live imaging.
@@ -200,7 +202,9 @@ Where these models differ from the extension:
 - The models refuse names NWB couldn't write. Rigs and indicators share
   one group, so no rig and indicator can share a name. An image's channel
   and imaging space need different names, and neither can be `data` or
-  `microscopy_rig`, which the image uses itself.
+  `microscopy_rig`, which the image uses itself. An illumination pattern
+  can't be named `fov_center_coordinates`, `pixel_size_in_um`, or
+  `dimensions_in_pixels`, which the imaging space uses itself.
 - The field list is a draft until DSST agrees on it with the lab (D4).
 
 ### The subject

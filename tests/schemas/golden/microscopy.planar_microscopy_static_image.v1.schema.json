@@ -252,7 +252,7 @@
     },
     "StereotacticPosition": {
       "additionalProperties": false,
-      "description": "A position in the brain, in stereotactic coordinates.\n\nAdded in ``ndx-ophys-devices`` 0.4, so it lives here until\n``metarelay.schemas.devices`` moves to 0.4. It has no ``name``: where it\nis used, NWB fixes the name.",
+      "description": "A position in the brain, in stereotactic coordinates.\n\nThe angles describe an approach from an entry point, which matters for a\ndevice or an injection. A field-of-view center usually leaves them out.\nAdded in ``ndx-ophys-devices`` 0.4, so it lives here until\n``metarelay.schemas.devices`` moves to 0.4. It has no ``name``: where it\nis used, NWB fixes the name.",
       "properties": {
         "anatomical_target": {
           "anyOf": [
@@ -348,7 +348,7 @@
             }
           ],
           "default": null,
-          "description": "Pitch, in degrees (+ turns the nose up).",
+          "description": "Tilt of the approach in the plane of the y and z axes (sagittal for\n\"RAS\"), in degrees. + means the target lies toward +y from the entry\npoint. All angles 0 is a vertical approach.",
           "title": "Pitch In Deg"
         },
         "yaw_in_deg": {
@@ -361,7 +361,7 @@
             }
           ],
           "default": null,
-          "description": "Yaw, in degrees (+ turns the nose right).",
+          "description": "Rotation of the device around its own long axis, in degrees, for\ndevices that aren't rotationally symmetric. + is counterclockwise seen\nfrom +z.",
           "title": "Yaw In Deg"
         },
         "roll_in_deg": {
@@ -374,7 +374,7 @@
             }
           ],
           "default": null,
-          "description": "Roll, in degrees (+ turns the right side down).",
+          "description": "Tilt of the approach in the plane of the x and z axes (coronal for\n\"RAS\"), in degrees. + means the target lies toward +x from the entry\npoint.",
           "title": "Roll In Deg"
         }
       },

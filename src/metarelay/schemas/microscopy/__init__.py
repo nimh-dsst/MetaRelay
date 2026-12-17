@@ -16,8 +16,8 @@ Like fiber photometry, microscopy takes its hardware and biology from
 mirrors, and photodetectors are ``devices.*`` records, and the stains are
 that module's ``Indicator``. That module is still aligned to
 ``ndx-ophys-devices`` 0.3.1. ``Indicator`` has the same fields in 0.4,
-except the shape of a ``viral_vector_injection``, which immunostaining
-doesn't use.
+except the shape of a ``viral_vector_injection``. Immunostaining doesn't
+use one, so the models refuse it until the devices move to 0.4.
 
 Records and nested models:
 
@@ -139,9 +139,13 @@ class MicroscopyExperimentMetadata(NdxModel):
     NWB stores it in ``NWBFile.lab_meta_data`` under the fixed name
     ``microscopy_experiment_metadata``, so it has no ``name``. For
     immunostaining, each indicator is a stain: its ``label`` names the
-    antibody or dye, such as "anti-GFAP + Alexa Fluor 488". NWB's
-    ``viral_vectors`` and ``viral_vector_injections`` are not fields: they
-    come from the indicators' injections, as in fiber photometry.
+    antibody or dye, such as "anti-GFAP + Alexa Fluor 488".
+
+    An indicator can't have a ``viral_vector_injection`` yet. The shared
+    ``ViralVectorInjection`` has the ``ndx-ophys-devices`` 0.3.1 shape, which
+    ``ndx-microscopy`` 0.4.0 can't take, and immunostaining doesn't use one.
+    So NWB's ``viral_vectors`` and ``viral_vector_injections`` have no fields
+    here.
     """
 
     ndx_type = "MicroscopyExperimentMetadata"
@@ -151,6 +155,20 @@ class MicroscopyExperimentMetadata(NdxModel):
     indicators: list[Indicator] | None = None
     """The indicators, such as stains or fluorescent proteins. Image channels
     name theirs."""
+
+    @model_validator(mode="after")
+    def _no_injections_yet(self) -> MicroscopyExperimentMetadata:
+        injected = [
+            index
+            for index, each in enumerate(self.indicators or ())
+            if each.viral_vector_injection is not None
+        ]
+        if injected:
+            raise ValueError(
+                f"indicators {injected} have a viral_vector_injection, which microscopy "
+                "records can't hold until the shared devices move to ndx-ophys-devices 0.4"
+            )
+        return self
 
     @model_validator(mode="after")
     def _names_are_unique(self) -> MicroscopyExperimentMetadata:
@@ -206,6 +224,8 @@ class IlluminationPattern(NdxModel):
 class StereotacticPosition(NdxModel):
     """A position in the brain, in stereotactic coordinates.
 
+    The angles describe an approach from an entry point, which matters for a
+    device or an injection. A field-of-view center usually leaves them out.
     Added in ``ndx-ophys-devices`` 0.4, so it lives here until
     ``metarelay.schemas.devices`` moves to 0.4. It has no ``name``: where it
     is used, NWB fixes the name.
@@ -226,11 +246,17 @@ class StereotacticPosition(NdxModel):
     z_in_mm: float | None = ndx_required()
     """z coordinate, in millimeters, along the third axis of ``orientation``."""
     pitch_in_deg: float | None = None
-    """Pitch, in degrees (+ turns the nose up)."""
+    """Tilt of the approach in the plane of the y and z axes (sagittal for
+    "RAS"), in degrees. + means the target lies toward +y from the entry
+    point. All angles 0 is a vertical approach."""
     yaw_in_deg: float | None = None
-    """Yaw, in degrees (+ turns the nose right)."""
+    """Rotation of the device around its own long axis, in degrees, for
+    devices that aren't rotationally symmetric. + is counterclockwise seen
+    from +z."""
     roll_in_deg: float | None = None
-    """Roll, in degrees (+ turns the right side down)."""
+    """Tilt of the approach in the plane of the x and z axes (coronal for
+    "RAS"), in degrees. + means the target lies toward +x from the entry
+    point."""
 
 
 class PlanarImagingSpace(NdxModel):
@@ -252,6 +278,25 @@ class PlanarImagingSpace(NdxModel):
     """Size of one pixel, in micrometers, as (x, y), such as (0.415, 0.415)."""
     dimensions_in_pixels: tuple[PositiveInt, PositiveInt] | None = None
     """Image size in pixels, as (x, y), meaning (width, height), such as (512, 512)."""
+
+    @model_validator(mode="after")
+    def _pattern_name_fits_in_the_space(self) -> PlanarImagingSpace:
+        # NWB keeps the illumination pattern inside the imaging space, next to
+        # these fixed names. Refused whether or not those fields are set, so a
+        # field filled in later can't break a saved record.
+        name = self.illumination_pattern.name if self.illumination_pattern else None
+        if name in _IMAGING_SPACE_CHILDREN:
+            raise ValueError(
+                f"illumination_pattern can't be named {name!r}: the imaging space keeps that "
+                "name for its own field"
+            )
+        return self
+
+
+_IMAGING_SPACE_CHILDREN = frozenset(
+    {"fov_center_coordinates", "pixel_size_in_um", "dimensions_in_pixels"}
+)
+"""The fixed names inside an NWB imaging space that its illumination pattern can't take."""
 
 
 class PlanarMicroscopyStaticImage(NdxModel):

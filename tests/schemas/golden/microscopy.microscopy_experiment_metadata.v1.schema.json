@@ -547,7 +547,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "The rigs and indicators that images refer to.\n\nNWB stores it in ``NWBFile.lab_meta_data`` under the fixed name\n``microscopy_experiment_metadata``, so it has no ``name``. For\nimmunostaining, each indicator is a stain: its ``label`` names the\nantibody or dye, such as \"anti-GFAP + Alexa Fluor 488\". NWB's\n``viral_vectors`` and ``viral_vector_injections`` are not fields: they\ncome from the indicators' injections, as in fiber photometry.",
+  "description": "The rigs and indicators that images refer to.\n\nNWB stores it in ``NWBFile.lab_meta_data`` under the fixed name\n``microscopy_experiment_metadata``, so it has no ``name``. For\nimmunostaining, each indicator is a stain: its ``label`` names the\nantibody or dye, such as \"anti-GFAP + Alexa Fluor 488\".\n\nAn indicator can't have a ``viral_vector_injection`` yet. The shared\n``ViralVectorInjection`` has the ``ndx-ophys-devices`` 0.3.1 shape, which\n``ndx-microscopy`` 0.4.0 can't take, and immunostaining doesn't use one.\nSo NWB's ``viral_vectors`` and ``viral_vector_injections`` have no fields\nhere.",
   "properties": {
     "microscopy_rigs": {
       "anyOf": [

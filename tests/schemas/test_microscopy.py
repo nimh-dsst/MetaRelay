@@ -100,6 +100,20 @@ class TestExperimentMetadata:
         with pytest.raises(ValidationError):
             MicroscopyExperimentMetadata.model_validate({"microscopy_rigs": [rig]})
 
+    def test_an_indicator_cant_have_an_injection_yet(self) -> None:
+        # The shared injection has the 0.3.1 shape, which ndx-microscopy 0.4.0
+        # can't take. Its name could also collide with a rig's.
+        indicator = {
+            **METADATA_EXAMPLE["indicators"][0],
+            "viral_vector_injection": {"name": "aav-inj", "location": "VTA"},
+        }
+        with pytest.raises(
+            ValidationError, match=r"indicators \[0\] have a viral_vector_injection"
+        ):
+            MicroscopyExperimentMetadata.model_validate(
+                {**METADATA_EXAMPLE, "indicators": [indicator]}
+            )
+
 
 class TestImage:
     def test_lists_missing_fields_of_the_channel_and_imaging_space(self) -> None:
@@ -170,6 +184,16 @@ class TestImage:
             PlanarMicroscopyStaticImage.model_validate(
                 image(microscopy_channel=channel, planar_imaging_space=space)
             )
+
+    @pytest.mark.parametrize(
+        "name", ["fov_center_coordinates", "pixel_size_in_um", "dimensions_in_pixels"]
+    )
+    def test_the_illumination_pattern_cant_take_the_space_s_own_names(self, name: str) -> None:
+        # NWB fails to write these, or writes the file and drops the field-of-view
+        # position, so the file can't be read back.
+        pattern = {**IMAGE_EXAMPLE["planar_imaging_space"]["illumination_pattern"], "name": name}
+        with pytest.raises(ValidationError, match=rf"illumination_pattern can't be named '{name}'"):
+            PlanarMicroscopyStaticImage.model_validate(imaging_space(illumination_pattern=pattern))
 
     def test_has_no_field_for_the_pixels(self) -> None:
         # The pixels are recorded data. The app adds them when it builds NWB.
