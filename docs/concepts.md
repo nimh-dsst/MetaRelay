@@ -218,7 +218,10 @@ already exist.
 - `.metarelay/history.jsonl` gets one line per write.
 - `.metarelay/previews/{id}` and `.metarelay/records/{id}` hold the checksums
   of the preview and the record as MetaRelay last wrote them, so a hand edit
-  to either file is a conflict even after a read.
+  to either file is a conflict even after a read. MetaRelay 0.3 doesn't keep
+  `records/{id}`, so a 0.3 write to the same folder makes MetaRelay ignore it
+  (its preview checksum no longer matches) instead of taking that write for
+  a hand edit.
 - Names that are unsafe on any common filesystem are rejected everywhere
   (`\ : * ? " < > |`, a trailing dot or space, `CON`, `NUL`, …). Names
   starting with `.` are reserved.

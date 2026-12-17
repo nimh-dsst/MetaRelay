@@ -20,6 +20,8 @@ from metarelay import (
     connect,
 )
 from metarelay.backends.local import LocalSession, check_local_name
+from metarelay.core.checksum import preview_checksum
+from metarelay.core.preview import render_preview
 from metarelay.testing import BackendConformance
 
 STUDY = LogicalPath(("Study",))
@@ -195,6 +197,41 @@ def test_records_written_before_record_files_cant_tell_until_rewritten(
     from_read = session.read_record(STUDY, "fiber-1").receipt
     with pytest.raises(ConflictError, match="edited directly at the destination"):
         session.write_record(STUDY, make_record(diameter_um=300), prior_receipt=from_read)
+
+
+def _write_as_metarelay_0_3(session: LocalSession, record) -> None:
+    """Update a record the way MetaRelay 0.3 did: no ``.metarelay/records`` file."""
+    preview = render_preview(record).markdown
+    (folder(session) / f"{record.record_id}.json").write_text(
+        record.model_dump_json(indent=2) + "\n"
+    )
+    (folder(session) / f"{record.record_id}.md").write_text(preview)
+    (folder(session) / ".metarelay" / "previews" / record.record_id).write_text(
+        preview_checksum(preview) + "\n"
+    )
+
+
+def test_a_metarelay_0_3_write_to_the_same_folder_is_not_a_hand_edit(
+    session: LocalSession, make_record
+) -> None:
+    session.write_record(STUDY, make_record(diameter_um=400))
+    _write_as_metarelay_0_3(session, make_record(diameter_um=420))
+
+    receipt = session.read_record(STUDY, "fiber-1").receipt
+    session.write_record(STUDY, make_record(diameter_um=200), prior_receipt=receipt)
+
+    # That write kept the record's checksum again, so a hand edit is caught.
+    (folder(session) / "fiber-1.json").write_text(make_record(diameter_um=420).model_dump_json())
+    receipt = session.read_record(STUDY, "fiber-1").receipt
+    with pytest.raises(ConflictError, match="edited directly at the destination"):
+        session.write_record(STUDY, make_record(diameter_um=300), prior_receipt=receipt)
+
+
+def test_damaged_record_checksum_file_is_a_clear_error(session: LocalSession, make_record) -> None:
+    receipt = session.write_record(STUDY, make_record())
+    (folder(session) / ".metarelay" / "records" / "fiber-1").write_text("[1, 2]")
+    with pytest.raises(ValidationError, match="is damaged"):
+        session.write_record(STUDY, make_record(diameter_um=200), prior_receipt=receipt)
 
 
 def test_damaged_preview_file_is_a_clear_error(session: LocalSession, make_record) -> None:

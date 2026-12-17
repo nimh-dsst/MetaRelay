@@ -12,7 +12,8 @@ conformance suite in CI. Layout under the destination folder::
             ├── index.json           which files here are records; rebuilt if deleted
             ├── history.jsonl        one line per write, appended
             ├── previews/implant-M1  the preview's checksum as MetaRelay last wrote it
-            └── records/implant-M1   the record's checksum as MetaRelay last wrote it
+            └── records/implant-M1   the record's and preview's checksums as MetaRelay
+                                     last wrote them
 
 The destination folder's own ``.metarelay/destination.json`` holds an ID made
 on the first write. It identifies the destination: receipts carry it, so
@@ -91,9 +92,12 @@ record's preview as MetaRelay last wrote it. One file per record, so two
 writers in the same folder can't lose each other's."""
 RECORDS_DIR = "records"
 """``.metarelay/records/<record_id>`` holds the ``record_checksum`` of that
-record as MetaRelay last wrote it, so a hand edit to the ``.json`` file is
-caught even after a read. Records written before MetaRelay kept these have
-none until their next write."""
+record as MetaRelay last wrote it, then the ``preview_checksum`` written with
+it, so a hand edit to the ``.json`` file is caught even after a read.
+MetaRelay 0.3 updates ``previews/<record_id>`` but not this file, so it is
+ignored once its preview checksum no longer matches ``previews/<record_id>``:
+a 0.3 write is not taken for a hand edit. Records written before MetaRelay
+kept these have none until their next write."""
 INDEX_VERSION = 1
 DESTINATION_FILE = "destination.json"
 """``.metarelay/destination.json`` in the destination folder (not in each
@@ -201,20 +205,23 @@ def _read_optional(path: Path) -> bytes | None:
         return None
 
 
-def _stored_checksum(where: Path, if_deleted: str) -> str | None:
-    """The checksum in one of MetaRelay's ``.metarelay/<kind>/<record_id>`` files."""
+def _stored_checksums(where: Path, count: int, if_deleted: str) -> list[str] | None:
+    """The checksums, one per line, in a ``.metarelay/<kind>/<record_id>`` file."""
     data = _read_optional(where)
     if data is None:
         return None
-    checksum = data.decode(errors="replace").strip()
-    if len(checksum) != 64 or any(char not in "0123456789abcdef" for char in checksum):
+    checksums = data.decode(errors="replace").split()
+    if len(checksums) != count or any(
+        len(checksum) != 64 or any(char not in "0123456789abcdef" for char in checksum)
+        for checksum in checksums
+    ):
         raise ValidationError(f"{where} is damaged. Delete it; {if_deleted}.")
-    return checksum
+    return checksums
 
 
-def _store_checksum(where: Path, checksum: str) -> None:
+def _store_checksums(where: Path, *checksums: str) -> None:
     where.parent.mkdir(parents=True, exist_ok=True)
-    _write_atomic(where, (checksum + "\n").encode())
+    _write_atomic(where, "".join(checksum + "\n" for checksum in checksums).encode())
 
 
 def _nfc(name: str) -> str:
@@ -324,7 +331,7 @@ class LocalSession:
             if remote_bytes is not None:
                 remote_checksum = self._checksum_on_disk(remote_bytes)
             written_preview = self._written_preview(folder, record_id)
-            written_record = self._written_record(folder, record_id)
+            written_record = self._written_record(folder, record_id, written_preview)
             action = decide_write(  # also rejects an unknown mode
                 mode=mode,
                 local_checksum=record_checksum(record),
@@ -360,7 +367,9 @@ class LocalSession:
                 _write_atomic(md_file, preview.encode())
                 self._update_index(folder, records={record_id})
                 self._remember_preview(folder, record_id, preview)
-                self._remember_record(folder, record_id, record_checksum(record))
+                self._remember_record(
+                    folder, record_id, record_checksum(record), preview_checksum(preview)
+                )
                 self._append_history(
                     folder,
                     kind="record",
@@ -373,13 +382,16 @@ class LocalSession:
             else:
                 # Same content: leave it alone, but restore a missing preview
                 # and index entry, and take the record as MetaRelay's own if
-                # it was edited to exactly this content. An edited preview is
-                # not touched.
+                # it was edited to exactly this content (or its checksums are
+                # missing or stale). An edited preview is not touched.
                 if remote_preview is None:
                     _write_atomic(md_file, preview.encode())
                     self._remember_preview(folder, record_id, preview)
-                if written_record not in {None, remote_checksum}:
-                    self._remember_record(folder, record_id, record_checksum(record))
+                    written_preview = preview_checksum(preview)
+                if written_preview is not None and written_record != record_checksum(record):
+                    self._remember_record(
+                        folder, record_id, record_checksum(record), written_preview
+                    )
                 self._update_index(folder, records={record_id})
 
         return self._read(path, folder, record_id).receipt
@@ -578,22 +590,38 @@ class LocalSession:
         return StoredRecord(record=record, receipt=receipt)
 
     def _written_preview(self, folder: Path, record_id: str) -> str | None:
-        return _stored_checksum(
+        checksums = _stored_checksums(
             folder / META_DIR / PREVIEWS_DIR / record_id,
+            1,
             "MetaRelay then compares edits against the preview as it is now",
         )
+        return checksums[0] if checksums else None
 
-    def _written_record(self, folder: Path, record_id: str) -> str | None:
-        return _stored_checksum(
+    def _written_record(
+        self, folder: Path, record_id: str, written_preview: str | None
+    ) -> str | None:
+        """The record's checksum as MetaRelay last wrote it, or ``None``.
+
+        ``None`` too when the preview checksum stored with it is no longer
+        ``written_preview``: a write that doesn't keep this file (MetaRelay
+        0.3) has changed the record since.
+        """
+        checksums = _stored_checksums(
             folder / META_DIR / RECORDS_DIR / record_id,
+            2,
             "MetaRelay then catches a hand edit to the record only with a receipt from before it",
         )
+        if checksums is None or checksums[1] != written_preview:
+            return None
+        return checksums[0]
 
     def _remember_preview(self, folder: Path, record_id: str, preview: str) -> None:
-        _store_checksum(folder / META_DIR / PREVIEWS_DIR / record_id, preview_checksum(preview))
+        _store_checksums(folder / META_DIR / PREVIEWS_DIR / record_id, preview_checksum(preview))
 
-    def _remember_record(self, folder: Path, record_id: str, checksum: str) -> None:
-        _store_checksum(folder / META_DIR / RECORDS_DIR / record_id, checksum)
+    def _remember_record(
+        self, folder: Path, record_id: str, checksum: str, written_preview: str
+    ) -> None:
+        _store_checksums(folder / META_DIR / RECORDS_DIR / record_id, checksum, written_preview)
 
     def _load_destination_id(self) -> str | None:
         where = self.root / META_DIR / DESTINATION_FILE
