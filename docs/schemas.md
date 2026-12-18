@@ -252,6 +252,51 @@ raises `ValidationError` naming the step.
 The upgraded record has a new checksum. Writing it with the old record's
 receipt is an ordinary update, not a conflict.
 
+## Versioning policy
+
+A stored record keeps the version it was written at, and its checksum comes
+from its normal form. So for any change to a schema, ask: does a record
+already stored still validate, mean the same thing, and keep its normal
+form?
+
+**Add a version, with a migration,** when the answer is no:
+
+- renaming, removing, or moving a field
+- changing a field's type, unit, or meaning
+- a stricter rule that a stored record could fail, such as a narrower set
+  of values, a tighter range, or a new rule between fields
+
+**Change the current version in place** when the answer is yes:
+
+- adding an optional field. Unset fields aren't stored, so stored records
+  keep their normal form and checksum. Add a test that the example's normal
+  form is unchanged, as `commanded_voltage_series` did in
+  [#76](https://github.com/nimh-dsst/MetaRelay/pull/76).
+- a looser rule, which every stored record still passes
+- descriptions and docstrings
+
+A schema no release has shipped has no stored records yet, so it can
+change in place freely.
+
+Either way, an older MetaRelay can't read what is new. MetaRelay's models
+refuse unknown keys, and a registry refuses a version it doesn't have. A lab that
+mixes MetaRelay versions needs the newest one to read every record.
+
+How a new version ships:
+
+- The new model, the migration from the version before it, and an example
+  ship together in the module's `SchemaDefinition`, in one release.
+- Every older model stays. A release reads every version it ever shipped.
+- Keep the older version's examples. The schema checks upgrade them, which
+  tests the migration, and the backend checks write them at their own
+  version.
+- Records are never upgraded on their own. An app calls `upgrade_record`
+  when it chooses.
+- The golden JSON Schema files change with every schema change, so review
+  each one as a versioning decision. A PR that changes a version in place
+  says why it fits.
+- The release notes name every new schema version.
+
 ## JSON Schema
 
 Tools that don't run Python, such as AI skills that write metadata, can
