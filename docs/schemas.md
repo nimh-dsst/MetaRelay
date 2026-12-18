@@ -278,8 +278,8 @@ form?
 A schema no release has shipped has no stored records yet, so it can
 change in place freely.
 
-Either way, an older MetaRelay can't read what is new. Models refuse
-unknown keys, and a registry refuses a version it doesn't have. A lab that
+Either way, an older MetaRelay can't read what is new. MetaRelay's models
+refuse unknown keys, and a registry refuses a version it doesn't have. A lab that
 mixes MetaRelay versions needs the newest one to read every record.
 
 How a new version ships:
