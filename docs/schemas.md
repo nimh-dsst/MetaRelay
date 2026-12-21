@@ -22,13 +22,14 @@ MetaRelay ships these schemas:
 | --- | --- | --- |
 | `devices.excitation_source`, `devices.pulsed_excitation_source`, `devices.photodetector`, `devices.dichroic_mirror`, `devices.optical_filter`, `devices.band_optical_filter`, `devices.edge_optical_filter`, `devices.optical_fiber`, `devices.optical_lens` | the device models in `metarelay.schemas.devices` | `ndx-ophys-devices` 0.3.1, in `NWBFile.devices` |
 | `fiber_photometry.fiber_photometry` | `FiberPhotometry` | `ndx-fiber-photometry` 0.2.4, in `NWBFile.lab_meta_data` |
+| `microscopy.microscope`, `microscopy.microscopy_experiment_metadata`, `microscopy.planar_microscopy_static_image` | `Microscope`, `MicroscopyExperimentMetadata`, `PlanarMicroscopyStaticImage` | `ndx-microscopy` 0.4.0. No `to_nwb` builder yet |
 | `nwb.subject` | `Subject` | NWB core, as `NWBFile.subject` |
 
 A record is something a lab keeps on its own that NWB also stores on its
 own. Everything else (device models, a fiber's insertion, indicators,
 vectors, injections, table rows) is a nested model inside a record.
-Microscopy comes next, and builds on the same device and subject models.
-Until then, register your own schemas for the rest.
+Microscopy builds on the same device and subject models. Register your own
+schemas for the rest.
 
 ### The shared device models
 
@@ -153,6 +154,58 @@ Where these models differ from the extension:
 - The table can't be named `fiber_photometry_indicators`,
   `fiber_photometry_viruses`, or `fiber_photometry_virus_injections`: the
   `FiberPhotometry` container keeps those names for its own groups.
+
+### Microscopy
+
+`metarelay.schemas.microscopy` covers the MVP DSST chose, simple planar
+immunostaining: still 2D images of stained tissue slices. It maps onto
+`ndx-microscopy` 0.4.0 and leaves out its time series, volumetric, and
+segmentation types. An image is several records:
+
+- one `microscopy.microscope` record, and one `devices.*` record per other
+  device: excitation sources, filters, the dichroic mirror, photodetectors.
+- one `microscopy.microscopy_experiment_metadata` record: the rigs, which
+  name their devices, and the indicators. For immunostaining, each
+  indicator is a stain, and its `label` names the antibody or dye.
+- one `microscopy.planar_microscopy_static_image` record per image and
+  channel: its rig, its channel (wavelengths and indicator), and its
+  imaging space (region, illumination pattern, field-of-view position,
+  pixel size, dimensions). The pixels are recorded data, so the record
+  doesn't hold them.
+- one `nwb.subject` record.
+
+Records name each other by NWB name, as fiber-photometry rows name their
+devices. Each record is saved on its own, so those names are checked only
+when NWB is built.
+
+There is no `to_nwb` builder yet, for two reasons that
+[ADR 0005](adr/0005-microscopy-target-format.md) covers:
+
+- `ndx-microscopy` 0.4.0 needs `ndx-ophys-devices` 0.4, and
+  `ndx-fiber-photometry` 0.2.4 can't be installed with it.
+- DANDI recommends BIDS for immunostaining. DSST has asked whether NWB
+  works too.
+
+Where these models differ from the extension:
+
+- `MicroscopyExperimentMetadata` has no `viral_vectors` or
+  `viral_vector_injections`, and its indicators can't have a
+  `viral_vector_injection` yet. The shared `ViralVectorInjection` has the
+  `ndx-ophys-devices` 0.3.1 shape, which `ndx-microscopy` 0.4.0 can't take,
+  and immunostaining doesn't use one.
+- The illumination pattern is always the general `IlluminationPattern`.
+  The specific patterns (`PlaneAcquisition`, `LineScan`,
+  `RandomAccessScan`) are for live imaging.
+- `StereotacticPosition` is new in `ndx-ophys-devices` 0.4. It lives in the
+  microscopy module until the shared devices move to 0.4.
+- A rig's `optical_path_scheme` (an image of the light path) is left out.
+- The models refuse names NWB couldn't write. Rigs and indicators share
+  one group, so no rig and indicator can share a name. An image's channel
+  and imaging space need different names, and neither can be `data` or
+  `microscopy_rig`, which the image uses itself. An illumination pattern
+  can't be named `fov_center_coordinates`, `pixel_size_in_um`, or
+  `dimensions_in_pixels`, which the imaging space uses itself.
+- The field list is a draft until DSST agrees on it with the lab (D4).
 
 ### The subject
 
@@ -410,6 +463,11 @@ directives sit in `eval-rst` blocks.
 .. automodule:: metarelay.schemas.fiber_photometry
    :members:
    :exclude-members: SCHEMAS, FIBER_PHOTOMETRY, NDX_FIBER_PHOTOMETRY
+
+.. automodule:: metarelay.schemas.microscopy
+   :members:
+   :exclude-members: SCHEMAS, MICROSCOPE, MICROSCOPY_EXPERIMENT_METADATA,
+      PLANAR_MICROSCOPY_STATIC_IMAGE, NDX_MICROSCOPY
 
 .. automodule:: metarelay.schemas.subject
    :members:
