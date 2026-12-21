@@ -33,7 +33,9 @@ If records-only containers (``holds_records=True``) can't contain other
 containers on the backend, set ``records_only_is_a_leaf = True``.
 
 The suite registers its own small schema, ``metarelay.conformance`` v1, in
-the default registry, so it does not depend on any real schema.
+the default registry, so most checks do not depend on any real schema. One
+check writes every example of MetaRelay's own schemas and reads it back
+unchanged, so a backend that loses part of a real payload fails.
 """
 
 from __future__ import annotations
@@ -56,6 +58,8 @@ from metarelay.core.preview import PreviewDiff, PreviewEdit
 from metarelay.core.receipt import FileReceipt, Receipt
 from metarelay.core.record import Record
 from metarelay.core.session import Session, StoredRecord
+from metarelay.schemas import builtin_definitions, register_definition
+from metarelay.schemas.definition import SchemaDefinition
 
 __all__ = ["CONFORMANCE_SCHEMA_ID", "BackendConformance", "ConformancePayload"]
 
@@ -72,6 +76,15 @@ class ConformancePayload(pydantic.BaseModel):
 
 
 RecordFactory = Callable[..., Record]
+
+BUILTIN_EXAMPLES = [
+    pytest.param(definition, version, payload, id=f"{definition.schema_id}.v{version}[{index}]")
+    for definition in builtin_definitions()
+    for version, payloads in sorted(definition.examples.items())
+    for index, payload in enumerate(payloads)
+]
+"""Every example of every version of MetaRelay's own schemas. Older versions
+round-trip at their own version, since records are never upgraded on their own."""
 
 
 class BackendConformance:
@@ -320,6 +333,30 @@ class BackendConformance:
         assert receipt.schema_version == record.schema_version
         assert receipt.conflict_token
         assert Receipt.model_validate_json(receipt.model_dump_json()) == receipt
+
+    @pytest.mark.parametrize(("definition", "version", "payload"), BUILTIN_EXAMPLES)
+    def test_builtin_example_round_trips(
+        self,
+        session: Session,
+        container: LogicalPath,
+        definition: SchemaDefinition,
+        version: int,
+        payload: dict[str, object],
+    ) -> None:
+        # Real payloads have what the conformance schema lacks: nested models,
+        # lists, dates, large and small floats, and text with "/".
+        register_definition(definition, registry_module.default_registry)
+        record = Record(
+            schema_id=definition.schema_id,
+            schema_version=version,
+            record_id="example",
+            payload=payload,
+        )
+        receipt = session.write_record(container, record)
+        stored = session.read_record(container, record.record_id)
+
+        assert stored.record == record
+        assert stored.receipt.checksum == record_checksum(record) == receipt.checksum
 
     def test_read_missing_record(self, session: Session, container: LogicalPath) -> None:
         with pytest.raises(NotFoundError):
