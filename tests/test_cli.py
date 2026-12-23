@@ -1,15 +1,20 @@
+import getpass
 import json
 import os
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 import warnings
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 
-from metarelay import ROOT, DuplicateNameWarning
+from metarelay import ROOT, DuplicateNameWarning, cli
 from metarelay.cli import main
 from metarelay.testing import MemorySession
+from metarelay.testing.labarchives_fake import FakeLabArchives, serve_fake
 
 
 @pytest.fixture
@@ -246,7 +251,7 @@ def test_holds_records_flag_reaches_the_session(record_file, monkeypatch, capsys
     from metarelay.testing import MemorySession
 
     session = MemorySession()
-    monkeypatch.setattr("metarelay.cli.connect", lambda uri: session)
+    monkeypatch.setattr("metarelay.cli._open", lambda uri: session)
     dest = "memory://test"
 
     assert main(["mkdir", dest, "Study/M1", "--holds-records"]) == 0
@@ -362,7 +367,7 @@ def test_ls_prints_a_duplicate_name_warning_every_time(monkeypatch, capsys) -> N
             return super().list_containers(parent)
 
     session = WarningSession()
-    monkeypatch.setattr("metarelay.cli.connect", lambda uri: session)
+    monkeypatch.setattr("metarelay.cli._open", lambda uri: session)
     for _ in range(2):  # Python shows a warning once per place by default; the CLI every time
         with warnings.catch_warnings(record=True) as other:
             # Even when the caller's filters would hide it.
@@ -387,3 +392,104 @@ def test_schema_export_to_a_folder_it_cannot_create(tmp_path: Path, capsys) -> N
     blocker.write_text("")
     assert main(["schema", "export", str(blocker / "sub")]) == 1
     assert "Could not write to" in capsys.readouterr().err
+
+
+@pytest.fixture
+def labarchives_uri(monkeypatch):
+    pytest.importorskip("labapi")
+    fake = FakeLabArchives(akid="akid", akpass="akpass")
+    fake.add_user("ada@example.org", auth_code="code-1", notebooks=["Lab Notebook"])
+    with serve_fake(fake) as base_url:
+        monkeypatch.setenv("METARELAY_LABARCHIVES_AKID", "akid")
+        monkeypatch.setenv("METARELAY_LABARCHIVES_AKPASS", "akpass")
+        monkeypatch.setenv("METARELAY_LABARCHIVES_API_URL", base_url)
+        yield "labarchives://" + urlsplit(base_url).netloc
+
+
+def follow_fake_login(auth_url: str) -> str:
+    """Log in to the fake, whose login page redirects at once; return where it went."""
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            return None
+
+    with pytest.raises(urllib.error.HTTPError) as caught:
+        urllib.request.build_opener(NoRedirect).open(auth_url)
+    return caught.value.headers["Location"]
+
+
+@pytest.fixture
+def paste(monkeypatch):
+    """Stand in for the person: log in, then paste what ``answer`` returns."""
+    challenges, pasted = [], []
+    real_begin_login = cli.begin_login
+
+    def begin_login(*args):
+        challenges.append(real_begin_login(*args))
+        return challenges[-1]
+
+    def set_answer(answer):
+        def fake_getpass(prompt: str = "Password: ", stream=None) -> str:
+            pasted.append(answer(challenges[-1].auth_url))
+            return pasted[-1]
+
+        monkeypatch.setattr(getpass, "getpass", fake_getpass)
+        return pasted
+
+    monkeypatch.setattr(cli, "begin_login", begin_login)
+    return set_answer
+
+
+def test_labarchives_logs_in_by_pasting_the_address(
+    labarchives_uri: str, paste, record_file, capsys
+) -> None:
+    pasted = paste(lambda auth_url: f"  {follow_fake_login(auth_url)}\n")
+    path = "Lab Notebook/Study"
+    assert main(["write", labarchives_uri, path, record_file(), "--create-path"]) == 0
+    capsys.readouterr()
+
+    assert main(["read", labarchives_uri, path, "fiber-1"]) == 0
+    out, err = capsys.readouterr()
+    assert json.loads(out)["payload"] == {"diameter_um": 400.0}  # Prompts stay off stdout.
+    assert "Open this link" in err
+    assert "code-1" not in err
+    assert len(pasted) == 2  # No login is saved: each command logs in again.
+
+
+@pytest.mark.parametrize(
+    ("answer", "message"),
+    [
+        (KeyboardInterrupt, "Login canceled."),
+        (EOFError, "Login canceled."),
+        ("http://localhost:8089/callback?auth_code=secret-1", "incomplete"),
+    ],
+)
+def test_a_canceled_or_bad_login_is_a_short_error(
+    labarchives_uri: str, paste, answer, message: str, capsys
+) -> None:
+    def respond(auth_url: str) -> str:
+        if isinstance(answer, str):
+            return answer
+        raise answer
+
+    paste(respond)
+    assert main(["ls", labarchives_uri]) == 1
+    err = capsys.readouterr().err
+    assert message in err
+    assert "secret-1" not in err
+    assert "Traceback" not in err
+
+
+def test_login_without_a_terminal_fails_at_once(labarchives_uri: str) -> None:
+    # A new session has no controlling terminal, as under cron or CI.
+    result = subprocess.run(
+        [sys.executable, "-m", "metarelay.cli", "ls", labarchives_uri],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        start_new_session=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 1
+    assert "needs a terminal" in result.stderr

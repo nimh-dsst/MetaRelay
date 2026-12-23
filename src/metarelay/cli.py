@@ -22,11 +22,18 @@ receipts still match after the folder is moved or renamed.
 If someone edited the record's table in the notebook, ``write`` stops and
 lists what changed. ``--accept-edits`` copies those edits into the record,
 writes it, and updates the JSON file, so the destination and the file keep them.
+
+A destination with a browser login (LabArchives) prints a login link. After
+you log in, paste the address your browser was sent back to. It isn't shown
+as you paste, and no login is saved: each command logs in again. The API key
+pair comes from the environment (``METARELAY_LABARCHIVES_AKID`` and
+``METARELAY_LABARCHIVES_AKPASS``).
 """
 
 from __future__ import annotations
 
 import argparse
+import getpass
 import importlib
 import json
 import os
@@ -35,10 +42,13 @@ import uuid
 import warnings
 from collections.abc import Sequence
 from pathlib import Path
+from urllib.parse import parse_qsl, urlsplit
 
-from metarelay.core.backend import connect
+from metarelay.core.auth import AuthFlow
+from metarelay.core.backend import auth_flow, begin_login, complete_login, connect
 from metarelay.core.conflict import WriteMode, accept_edits
 from metarelay.core.errors import (
+    AuthenticationError,
     ConfigurationError,
     ConflictError,
     DuplicateNameWarning,
@@ -54,6 +64,9 @@ from metarelay.core.session import Session
 from metarelay.schemas import export_json_schemas
 
 __all__ = ["main"]
+
+_CALLBACK_URL = "http://localhost:8089/callback"
+"""Where LabArchives sends the browser after login. Nothing has to listen there."""
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -161,7 +174,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             _import(module)
         if args.command == "schema":
             return _export_schemas(args.directory)
-        session = connect(args.uri)
+        session = _open(args.uri)
         try:
             return _run(args, session)
         finally:
@@ -179,6 +192,35 @@ def main(argv: Sequence[str] | None = None) -> int:
     except MetaRelayError as error:
         print(f"metarelay: {error}", file=sys.stderr)
         return 1
+
+
+def _open(uri: str) -> Session:
+    if auth_flow(uri) is AuthFlow.REDIRECT:
+        return _browser_login(uri)
+    return connect(uri)
+
+
+def _browser_login(uri: str) -> Session:
+    """Log in through the browser, then have the person paste where it went."""
+    challenge = begin_login(uri, _CALLBACK_URL)
+    print("Open this link and log in:\n", file=sys.stderr)
+    print(f"  {challenge.auth_url}\n", file=sys.stderr)
+    print("Your browser then goes to an address that won't load. That's expected.", file=sys.stderr)
+    try:
+        with warnings.catch_warnings():
+            # getpass warns, then reads with echo, when there is no terminal.
+            warnings.simplefilter("error", getpass.GetPassWarning)
+            address = getpass.getpass("Paste that address here (it won't be shown): ")
+    except getpass.GetPassWarning:
+        raise ConfigurationError(
+            "Logging in needs a terminal to paste into. Run the command in a terminal."
+        ) from None
+    except (EOFError, KeyboardInterrupt):
+        print(file=sys.stderr)
+        raise AuthenticationError("Login canceled.") from None
+    # The address holds the auth code: never put it in a message.
+    params = dict(parse_qsl(urlsplit(address.strip()).query))
+    return complete_login(challenge, params)
 
 
 def _run(args: argparse.Namespace, session: Session) -> int:

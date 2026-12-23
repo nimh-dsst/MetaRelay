@@ -185,6 +185,9 @@ metarelay --import lab_schemas read "$DEST" "Fiber study/Cohort A" implant-M1
 | `write URI PATH FILE` | Write a record from JSON (`-` reads standard input) |
 | `read URI PATH ID` | Print a record as JSON |
 
+A LabArchives destination asks you to log in through your browser first (see
+[LabArchives](labarchives.md#from-the-command-line)).
+
 `write` takes `--mode create|upsert|force`. It exits with status 3 on a
 conflict and 1 on any other error.
 
