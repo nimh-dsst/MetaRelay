@@ -60,6 +60,23 @@ LabArchives. Rename them to `METARELAY_LABARCHIVES_AKID`,
 the file with `_env_file=`. If `ACCESS_KEYID` is set in the environment and the new key isn't,
 the `ConfigurationError` names the new variables.
 
+### From the command line
+
+The `metarelay` command logs in the same way. Set the key pair in the
+environment first (see [Credentials](#credentials)):
+
+```sh
+metarelay ls labarchives://api.labarchives.com
+```
+
+It prints a login link to standard error. Open it in any browser, on this
+computer or another one, and log in. The browser then goes to an address that
+won't load. Copy that address and paste it at the prompt. It isn't shown as
+you paste. This works over SSH too.
+
+No login is saved, so each command asks again. Without a terminal to paste
+into (a cron job, say), the command stops with an error instead of waiting.
+
 ## Opening a notebook
 
 From the
