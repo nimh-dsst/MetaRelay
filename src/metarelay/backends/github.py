@@ -74,7 +74,7 @@ from pydantic import Field, field_validator
 from pydantic_settings import SettingsConfigDict
 
 from metarelay.backends.local import _fold, _nfc, _nfc_path, _sha256, check_local_name
-from metarelay.core.auth import AuthFlow, LoginChallenge
+from metarelay.core.auth import AuthFlow
 from metarelay.core.checksum import preview_checksum, record_checksum
 from metarelay.core.config import DestinationConfig, TokenConfig
 from metarelay.core.conflict import WriteAction, WriteMode, decide_write
@@ -1175,16 +1175,3 @@ class GitHubBackend:
                 f"{full_name} has no branch {address.branch!r}. Create it first (an empty "
                 "repository needs a first commit)."
             ) from None
-
-    def begin_login(
-        self, destination: Destination, redirect_url: str, config: DestinationConfig | None
-    ) -> LoginChallenge:
-        raise ConfigurationError("github:// uses a token, not a browser login. Use connect().")
-
-    def complete_login(
-        self,
-        challenge: LoginChallenge,
-        params: Mapping[str, str],
-        config: DestinationConfig | None,
-    ) -> GitHubSession:
-        raise ConfigurationError("github:// uses a token, not a browser login. Use connect().")

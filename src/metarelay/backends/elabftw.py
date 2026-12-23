@@ -84,7 +84,7 @@ from pydantic import Field, field_validator
 from pydantic_settings import SettingsConfigDict
 
 from metarelay.backends.elabftw_client import ElabClient, Entity
-from metarelay.core.auth import AuthFlow, LoginChallenge
+from metarelay.core.auth import AuthFlow
 from metarelay.core.checksum import canonical_json, preview_checksum, record_checksum
 from metarelay.core.config import DestinationConfig, TokenConfig
 from metarelay.core.conflict import WriteAction, WriteMode, decide_write
@@ -762,16 +762,3 @@ class ElabFTWBackend:
             client.close()
             raise
         return ElabFTWSession(client, destination.uri, settings.record_tags)
-
-    def begin_login(
-        self, destination: Destination, redirect_url: str, config: DestinationConfig | None
-    ) -> LoginChallenge:
-        raise ConfigurationError("elabftw:// uses an API key. Use connect() with an ElabFTWConfig.")
-
-    def complete_login(
-        self,
-        challenge: LoginChallenge,
-        params: Mapping[str, str],
-        config: DestinationConfig | None,
-    ) -> ElabFTWSession:
-        raise ConfigurationError("elabftw:// uses an API key. Use connect() with an ElabFTWConfig.")

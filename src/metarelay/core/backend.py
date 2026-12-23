@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from importlib.metadata import EntryPoint, entry_points
-from typing import Protocol, runtime_checkable
+from typing import Protocol, cast, runtime_checkable
 
 from metarelay.core.auth import AuthFlow, LoginChallenge
 from metarelay.core.config import DestinationConfig
@@ -28,6 +28,8 @@ __all__ = [
     "ENTRY_POINT_GROUP",
     "Backend",
     "Destination",
+    "OpenBackend",
+    "RedirectBackend",
     "auth_flow",
     "begin_login",
     "complete_login",
@@ -43,24 +45,36 @@ _EXTRA_FOR_SCHEME = {"labarchives": "labarchives", "elabftw": "elabftw", "github
 
 @runtime_checkable
 class Backend(Protocol):
-    """What an entry point in ``metarelay.backends`` must provide.
+    """What every entry point in ``metarelay.backends`` must provide.
 
     The entry point may name a class (instantiated with no arguments) or an
     instance. ``auth_flow`` may be an ``AuthFlow`` or its string value
-    (``"redirect"``).
+    (``"redirect"``). It decides which other methods the backend needs:
+    ``OpenBackend``'s for ``NONE`` and ``TOKEN``, ``RedirectBackend``'s for
+    ``REDIRECT``.
     """
 
     name: str
     auth_flow: AuthFlow
 
+
+@runtime_checkable
+class OpenBackend(Backend, Protocol):
+    """A ``NONE`` or ``TOKEN`` backend, opened with ``connect()``."""
+
     def open(self, destination: Destination, config: DestinationConfig | None) -> Session:
-        """Open a session. Used by ``NONE`` and ``TOKEN`` backends."""
+        """Open a session."""
         ...
+
+
+@runtime_checkable
+class RedirectBackend(Backend, Protocol):
+    """A ``REDIRECT`` backend, opened with ``begin_login()`` and ``complete_login()``."""
 
     def begin_login(
         self, destination: Destination, redirect_url: str, config: DestinationConfig | None
     ) -> LoginChallenge:
-        """Start a redirect login. ``REDIRECT`` backends only."""
+        """Start a redirect login."""
         ...
 
     def complete_login(
@@ -129,7 +143,16 @@ def load_backend(scheme: str) -> Backend:
         raise ConfigurationError(
             f"The {scheme}:// entry point ({entry_point.value}) is not a MetaRelay backend."
         )
-    _flow_of(backend, scheme)
+    flow = _flow_of(backend, scheme)
+    if flow is AuthFlow.REDIRECT and not isinstance(backend, RedirectBackend):
+        raise ConfigurationError(
+            f"The {scheme}:// backend has auth_flow {flow.value}, so it needs "
+            "begin_login() and complete_login()."
+        )
+    if flow is not AuthFlow.REDIRECT and not isinstance(backend, OpenBackend):
+        raise ConfigurationError(
+            f"The {scheme}:// backend has auth_flow {flow.value}, so it needs open()."
+        )
     return backend
 
 
@@ -163,7 +186,7 @@ def connect(uri: str, config: DestinationConfig | None = None) -> Session:
             f"{destination.scheme}:// needs a browser login. "
             "Use begin_login() and complete_login() instead of connect()."
         )
-    return backend.open(destination, config)
+    return cast(OpenBackend, backend).open(destination, config)
 
 
 def begin_login(
@@ -176,7 +199,7 @@ def begin_login(
         raise ConfigurationError(
             f"{destination.scheme}:// does not use a browser login. Use connect() instead."
         )
-    return backend.begin_login(destination, redirect_url, config)
+    return cast(RedirectBackend, backend).begin_login(destination, redirect_url, config)
 
 
 def complete_login(
@@ -189,4 +212,4 @@ def complete_login(
     backend = load_backend(destination.scheme)
     if _flow_of(backend, destination.scheme) is not AuthFlow.REDIRECT:
         raise ConfigurationError(f"{destination.scheme}:// does not use a browser login.")
-    return backend.complete_login(challenge, params, config)
+    return cast(RedirectBackend, backend).complete_login(challenge, params, config)

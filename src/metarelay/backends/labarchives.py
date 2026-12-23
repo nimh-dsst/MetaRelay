@@ -990,11 +990,6 @@ class LabArchivesBackend:
     name = BACKEND_NAME
     auth_flow = AuthFlow.REDIRECT
 
-    def open(self, destination: Destination, config: DestinationConfig | None) -> Any:
-        raise ConfigurationError(
-            "labarchives:// needs a browser login. Use begin_login() and complete_login()."
-        )
-
     def begin_login(
         self, destination: Destination, redirect_url: str, config: DestinationConfig | None
     ) -> LoginChallenge:
