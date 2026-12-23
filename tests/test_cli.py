@@ -437,6 +437,7 @@ def paste(monkeypatch):
         return pasted
 
     monkeypatch.setattr(cli, "begin_login", begin_login)
+    monkeypatch.setattr(cli, "_has_terminal", lambda: True)
     return set_answer
 
 
@@ -493,3 +494,4 @@ def test_login_without_a_terminal_fails_at_once(labarchives_uri: str) -> None:
     )
     assert result.returncode == 1
     assert "needs a terminal" in result.stderr
+    assert "http" not in result.stderr  # The signed login link stays out of logs.

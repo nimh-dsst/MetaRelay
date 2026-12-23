@@ -67,6 +67,7 @@ __all__ = ["main"]
 
 _CALLBACK_URL = "http://localhost:8089/callback"
 """Where LabArchives sends the browser after login. Nothing has to listen there."""
+_NO_TERMINAL = "Logging in needs a terminal to paste into. Run the command in a terminal."
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -202,6 +203,9 @@ def _open(uri: str) -> Session:
 
 def _browser_login(uri: str) -> Session:
     """Log in through the browser, then have the person paste where it went."""
+    # Before the link is printed, so a cron or CI log doesn't get a signed link.
+    if not _has_terminal():
+        raise ConfigurationError(_NO_TERMINAL)
     challenge = begin_login(uri, _CALLBACK_URL)
     print("Open this link and log in:\n", file=sys.stderr)
     print(f"  {challenge.auth_url}\n", file=sys.stderr)
@@ -212,15 +216,24 @@ def _browser_login(uri: str) -> Session:
             warnings.simplefilter("error", getpass.GetPassWarning)
             address = getpass.getpass("Paste that address here (it won't be shown): ")
     except getpass.GetPassWarning:
-        raise ConfigurationError(
-            "Logging in needs a terminal to paste into. Run the command in a terminal."
-        ) from None
+        raise ConfigurationError(_NO_TERMINAL) from None
     except (EOFError, KeyboardInterrupt):
         print(file=sys.stderr)
         raise AuthenticationError("Login canceled.") from None
     # The address holds the auth code: never put it in a message.
     params = dict(parse_qsl(urlsplit(address.strip()).query))
     return complete_login(challenge, params)
+
+
+def _has_terminal() -> bool:
+    """Whether there is a terminal for getpass to read from, as getpass looks for one."""
+    if os.name == "nt":
+        return sys.stdin.isatty()
+    try:
+        os.close(os.open("/dev/tty", os.O_RDWR | os.O_NOCTTY))
+    except OSError:
+        return False
+    return True
 
 
 def _run(args: argparse.Namespace, session: Session) -> int:
