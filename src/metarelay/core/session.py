@@ -91,6 +91,10 @@ class Session(Protocol):
         Uses ``decide_write`` for conflicts, and writes only when the content
         changed. Returns a new receipt to keep for the next write.
 
+        The conflict check reads the destination just before saving. On a
+        remote backend it is best effort, not a lock: a change made between
+        the check and the save can be lost with no ``ConflictError``.
+
         Raises:
             ConflictError: See ``decide_write``.
             NotFoundError: If the container at ``path`` does not exist.
@@ -145,6 +149,10 @@ class Session(Protocol):
         session itself writes is seen at once. Blocks can nest. Outside one,
         every call reads fresh. A backend with nothing to reuse returns
         ``contextlib.nullcontext()``.
+
+        Only for speed. It doesn't lock anything, group writes together, or
+        undo them if one fails. Leaving it out doesn't make a write safer:
+        see ``write_record``.
         """
         ...
 

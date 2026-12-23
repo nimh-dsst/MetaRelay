@@ -78,6 +78,28 @@ The [quickstart](quickstart.md#from-python) wraps this in a `write()` helper
 that stops on a conflict unless the person already chose to replace the
 change.
 
+### What a conflict check can't catch
+
+A write checks the destination against your receipt just before it saves.
+That catches changes made before the check. On the remote backends (GitHub,
+LabArchives, eLabFTW) it can miss a change made between the check and the
+save, because none of those services lets MetaRelay save only if the
+destination is exactly as it was at the check. So on those backends a
+conflict check is best effort, not a lock.
+
+| Backend | A change made between the check and the save |
+| --- | --- |
+| GitHub | A new commit is caught, but a rollback of the branch is undone ([GitHub](github.md#conflicts)) |
+| LabArchives | Can be overwritten, mixed with your write, or duplicated ([LabArchives](labarchives.md#edits-made-in-labarchives)) |
+| eLabFTW | Can be overwritten, including edits to other records in the entry ([eLabFTW](elabftw.md#edits-made-in-elabftw)) |
+| Local folder | `create` is enforced. Other modes assume one writer per container at a time |
+
+For apps built on MetaRelay:
+
+- Handle `ConflictError` by letting the person choose, as above.
+- Don't tell people that a save rules out a clash with someone else's edit.
+- Avoid saving the same record from two places at once.
+
 ### When someone edited the preview
 
 The `ConflictError` for an edit to the preview says what changed. Its
@@ -141,6 +163,11 @@ during the block may not be seen. It never reuses what a conflict check
 reads, and it sees its own writes at once. Today only LabArchives reuses
 anything ([LabArchives](labarchives.md#many-calls-in-a-row)); the other
 backends are already fast here and run the calls as they are.
+
+`operation()` is only for speed. It doesn't lock anything, group writes
+together, or undo them if one fails. Leaving it out doesn't make a write
+safer either: reads are fresher, but the gap between the conflict check and
+the save is still there ([above](#what-a-conflict-check-cant-catch)).
 
 ## Errors
 

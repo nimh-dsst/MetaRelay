@@ -46,7 +46,8 @@ class WriteMode(StrEnum):
     """
     UPSERT = "upsert"
     """The default. Create or update, raising ``ConflictError`` if the remote
-    record changed in a way MetaRelay did not make."""
+    record changed in a way MetaRelay did not make. Best effort on remote
+    backends: see ``decide_write``."""
     FORCE = "force"
     """Overwrite whatever is there. Use only after the user chose to."""
 
@@ -73,6 +74,10 @@ def decide_write(
     record_id: str | None = None,
 ) -> WriteAction:
     """Decide whether to write, skip, or refuse.
+
+    It decides from what the backend read just before saving. It can't see a
+    change made after that read, so on a remote backend it is best effort,
+    not a lock.
 
     Args:
         mode: The write mode the caller asked for, as a ``WriteMode`` or its
