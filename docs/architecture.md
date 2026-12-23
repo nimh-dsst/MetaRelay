@@ -39,7 +39,7 @@ third-party package can add a backend without changing MetaRelay.
 
 | File | Owns |
 | --- | --- |
-| `backend.py` | The `Backend` protocol, and `connect()`, `begin_login()`, `complete_login()`, `auth_flow()`. Finds and loads the backend for a URI scheme from entry points. Turns every loading failure into `ConfigurationError` |
+| `backend.py` | The `Backend` protocol and the two it splits into by login flow (`OpenBackend`, `RedirectBackend`), and `connect()`, `begin_login()`, `complete_login()`, `auth_flow()`. Finds and loads the backend for a URI scheme from entry points. Turns every loading failure into `ConfigurationError` |
 | `session.py` | The `Session` protocol every backend implements, and `StoredRecord` (a record plus its receipt). Backends don't inherit from it. `isinstance(obj, Session)` checks the methods exist |
 | `destination.py` | Parsing and normalizing destination URIs. Refuses a URI with a username or password in it, so credentials never land in a receipt or an error |
 | `auth.py` | `AuthFlow` (none, token, redirect) and `LoginChallenge`, the plain data a redirect login passes between its two halves |
@@ -84,7 +84,9 @@ receipt = session.write_record(where, record, prior_receipt=prior)
    normalizes it: lowercase scheme and host, no trailing `/`.
 2. `load_backend("file")` reads the `metarelay.backends` entry points, finds
    `file = "metarelay.backends.local:LocalBackend"`, imports it, and checks
-   it has the `Backend` methods and a valid `auth_flow`.
+   it has a valid `auth_flow` and the methods that flow needs: `open()` for
+   `NONE` and `TOKEN` (`OpenBackend`), `begin_login()` and `complete_login()`
+   for `REDIRECT` (`RedirectBackend`).
 3. `LocalBackend.auth_flow` is `NONE`, so `connect()` calls
    `LocalBackend.open(destination, config)`. A `REDIRECT` backend such as
    LabArchives would raise `ConfigurationError` here, pointing to

@@ -186,6 +186,11 @@ your `.gitignore` so credentials are never committed.
 
 ## Backends and the conformance suite
 
+A backend sets `name` and `auth_flow`, then implements the methods its flow
+needs: `open()` for `NONE` and `TOKEN` (`OpenBackend`), or `begin_login()`
+and `complete_login()` for `REDIRECT` (`RedirectBackend`). MetaRelay checks
+this when it loads the backend.
+
 A backend is done when it passes the conformance suite. It ships in
 `metarelay[testing]`, so a backend in another package can run the same
 checks:

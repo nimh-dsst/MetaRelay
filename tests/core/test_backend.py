@@ -38,14 +38,8 @@ class TokenBackend:
     def open(self, destination, config):
         return OpenedSession(destination, config)
 
-    def begin_login(self, destination, redirect_url, config):
-        raise AssertionError("not used")
 
-    def complete_login(self, challenge, params, config):
-        raise AssertionError("not used")
-
-
-class RedirectBackend(TokenBackend):
+class RedirectBackend:
     name = "labarchives"
     auth_flow = AuthFlow.REDIRECT
 
@@ -189,6 +183,30 @@ def test_entry_point_that_is_not_a_backend_is_rejected(installed) -> None:
     installed(FakeEntryPoint("fake", lambda: object()))
     with pytest.raises(ConfigurationError, match="not a MetaRelay backend"):
         connect("fake://x")
+
+
+class NoLogin:
+    name = "fake"
+    auth_flow = AuthFlow.REDIRECT
+
+    def open(self, destination, config):
+        return OpenedSession(destination, config)
+
+
+class NoOpen(RedirectBackend):
+    auth_flow = AuthFlow.TOKEN
+
+
+@pytest.mark.parametrize(
+    ("backend", "needs"),
+    [(NoLogin, r"begin_login\(\) and complete_login\(\)"), (NoOpen, r"open\(\)")],
+)
+def test_backend_without_the_methods_for_its_flow_is_rejected(
+    installed, backend: type, needs: str
+) -> None:
+    installed(FakeEntryPoint("fake", lambda: backend))
+    with pytest.raises(ConfigurationError, match=needs):
+        auth_flow("fake://x")
 
 
 def test_auth_flow_reports_the_backends_flow(installed) -> None:

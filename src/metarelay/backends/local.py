@@ -52,7 +52,7 @@ import json
 import os
 import unicodedata
 import uuid
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
 from collections.abc import Set as AbstractSet
 from datetime import datetime
 from pathlib import Path
@@ -60,7 +60,7 @@ from typing import Any, Literal
 from urllib.parse import urlsplit
 from urllib.request import url2pathname
 
-from metarelay.core.auth import AuthFlow, LoginChallenge
+from metarelay.core.auth import AuthFlow
 from metarelay.core.checksum import preview_checksum, record_checksum
 from metarelay.core.config import DestinationConfig
 from metarelay.core.conflict import WriteAction, WriteMode, decide_write
@@ -776,16 +776,3 @@ class LocalBackend:
         # was typed: "lab data" or "lab%20data", /tmp or /private/tmp.
         root = root.resolve()
         return LocalSession(root, Destination.parse(root.as_uri()).uri)
-
-    def begin_login(
-        self, destination: Destination, redirect_url: str, config: DestinationConfig | None
-    ) -> LoginChallenge:
-        raise ConfigurationError("file:// does not use a browser login.")
-
-    def complete_login(
-        self,
-        challenge: LoginChallenge,
-        params: Mapping[str, str],
-        config: DestinationConfig | None,
-    ) -> LocalSession:
-        raise ConfigurationError("file:// does not use a browser login.")
