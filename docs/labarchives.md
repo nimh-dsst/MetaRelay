@@ -211,6 +211,20 @@ code last read. Keep the edit by copying it into the record, or replace it
 with `mode="force"`. Writing exactly the edited record is not a conflict:
 nothing is lost, and MetaRelay keeps it as its own last write.
 
+The check reads the page just before the write saves to it, and LabArchives
+has no way to save only if nothing changed. So a change made between the
+check and the save can be lost:
+
+- **Overwritten.** Someone else's edit to the table entry or attachment is
+  replaced with no `ConflictError`.
+- **Mixed.** The table entry and the attachment are saved by separate
+  requests. Two writers at once can leave one writer's table next to the
+  other's attachment.
+- **Duplicated.** Two writers creating the same record at once can both add
+  it.
+
+See [Concepts](concepts.md#what-a-conflict-check-cant-catch).
+
 Records written by MetaRelay 0.3 or earlier have no record checksum in their
 caption. For those, an edit to the attachment is caught only if your receipt
 is from before the edit. The next write adds the checksum.
@@ -250,6 +264,11 @@ even LabArchives' "API Deleted Items" folder, and reports success. So keep a
 block to one task, and don't hold one open while waiting on a person. The
 block covers every call on the session, so use a session from one thread at
 a time. Outside a block, every call reads fresh.
+
+The block is only for speed. It doesn't lock anything, group writes together,
+or undo them if one fails. Leaving it out doesn't make a write safer: the gap
+between the conflict check and the save is still there
+([above](#edits-made-in-labarchives)).
 
 Every backend accepts `operation()`, so code that works with any backend can
 use it too ([Concepts](concepts.md#many-calls-in-one-task)).

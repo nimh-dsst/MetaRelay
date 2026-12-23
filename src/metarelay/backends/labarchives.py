@@ -75,7 +75,9 @@ How a record is stored (plan §3.3)
     LabArchives is reported as a conflict instead of overwritten (D7).
 
 Limits
-    - ``create`` mode is best effort: LabArchives can only check, then write.
+    - Conflict checks, ``create`` mode included, are best effort: LabArchives
+      can only check, then write. A change made between the two can be
+      overwritten, mixed with the write, or duplicated.
     - ``labapi`` cannot delete entries, so nothing here deletes anything.
     - Notebooks are listed as they were at login. A notebook created
       elsewhere appears after the next login.
@@ -507,6 +509,8 @@ class LabArchivesSession:
     @contextlib.contextmanager
     def operation(self) -> Iterator[None]:
         """Read each notebook and folder level at most once inside this block.
+
+        Only for speed: it doesn't lock anything, group writes, or undo them.
 
         Outside it, every call reads the notebook fresh from LabArchives.
         Inside it, the first call that reaches a notebook reads it, and later

@@ -124,7 +124,13 @@ reserved.
 The conflict token is the record file's blob `sha`. A write reads the
 branch's latest commit, checks the record and preview there, and makes its
 commit on top of that one. GitHub moves the branch to it only as a fast
-forward, so a write never lands on a change MetaRelay didn't see.
+forward, so a commit someone adds after the check is never overwritten.
+
+A rollback is different. If someone moves the branch back to an older commit
+(a force push or a reset) between the check and the save, the write is still
+a fast forward from there. It succeeds and brings the rolled-back commits
+back, with no error. See
+[Concepts](concepts.md#what-a-conflict-check-cant-catch).
 
 When another commit lands on the branch at the same moment (two people
 writing at once, even to different files), MetaRelay reads the branch again

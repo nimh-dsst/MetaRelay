@@ -37,8 +37,10 @@ Conflicts
     The conflict token is the record file's blob ``sha``. A write reads the
     branch head, asks ``decide_write`` about the record and preview as they
     are in that commit, and commits the record, preview, and index together
-    on top of it. The branch is moved only if it still points at that head
-    (a fast forward), so nothing lands on a change MetaRelay didn't see.
+    on top of it. The branch is moved only as a fast forward, so a commit
+    added after the read is never overwritten. A rollback (the branch moved
+    back to an older commit) between the read and the save is undone, with no
+    error.
     A record whose content differs from the one MetaRelay last wrote (its
     ``record_checksum`` in ``.metarelay.json``) was edited by hand, and a
     write over it is a conflict even with a receipt read after the edit.

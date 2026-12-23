@@ -118,6 +118,11 @@ record after the edit. Keep the edit by copying it into the record, or
 replace it with `mode="force"`. Forcing rebuilds the whole entry from the
 stored records, so it also replaces hand edits to the other records' tables.
 
+The check reads the entry just before the write saves it. An edit someone
+makes in eLabFTW between the two is overwritten with no `ConflictError`, and
+that includes edits to the other records in the entry, since the write saves
+the whole entry. See [Concepts](concepts.md#what-a-conflict-check-cant-catch).
+
 The record JSON in `metadata.metarelay.records` is not part of that
 checksum. An edit made there, in eLabFTW's metadata editor, is caught only
 if your receipt is from before it; a receipt from a read after it accepts
