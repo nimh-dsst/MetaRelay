@@ -18,15 +18,14 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
-from collections.abc import Mapping
 from dataclasses import dataclass
 
-from metarelay.core.auth import AuthFlow, LoginChallenge
+from metarelay.core.auth import AuthFlow
 from metarelay.core.checksum import preview_checksum, record_checksum
 from metarelay.core.config import DestinationConfig
 from metarelay.core.conflict import WriteAction, WriteMode, decide_write
 from metarelay.core.destination import Destination
-from metarelay.core.errors import ConfigurationError, NotFoundError, ValidationError
+from metarelay.core.errors import NotFoundError, ValidationError
 from metarelay.core.path import ROOT, Container, LogicalPath
 from metarelay.core.preview import preview_diff, render_preview
 from metarelay.core.receipt import FileReceipt, Receipt
@@ -206,16 +205,3 @@ class MemoryBackend:
         if destination.uri not in self.sessions:
             self.sessions[destination.uri] = MemorySession(destination.uri)
         return self.sessions[destination.uri]
-
-    def begin_login(
-        self, destination: Destination, redirect_url: str, config: DestinationConfig | None
-    ) -> LoginChallenge:
-        raise ConfigurationError("memory:// does not use a browser login.")
-
-    def complete_login(
-        self,
-        challenge: LoginChallenge,
-        params: Mapping[str, str],
-        config: DestinationConfig | None,
-    ) -> MemorySession:
-        raise ConfigurationError("memory:// does not use a browser login.")
